@@ -9,7 +9,7 @@ compatibility_date = "2024-12-18"
 [[d1_databases]]
 binding = "DB"
 database_name = "ccs-db"
-database_id = "00000000-0000-0000-0000-000000000000" # TODO: 替换为 wrangler d1 create 生成的真实 ID
+database_id = "a3e835fb-8a7e-4374-81d4-031b9eadb05a" # TODO: 替换为 wrangler d1 create 生成的真实 ID
 
 # ── R2 图片存储 ─────────────────────────────────────────────
 # 部署前先执行：pnpm --filter @ccs/api exec wrangler r2 bucket create ccs-images
