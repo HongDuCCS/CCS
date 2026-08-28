@@ -124,17 +124,20 @@ pnpm deploy:web          # 构建 + 部署
 - 输出目录：`apps/web/dist`
 - 根目录：`/`（monorepo 根）
 
-### 5. 绑定路由（关键步骤）
+### 5. API 代理（关键步骤）
 
-让前端同源请求 `/api/*` 和图片 `/images/*` 都能打到 Worker：
+`pages.dev` 子域无法直接绑定 Worker 路由（不属于你的 zone），本仓库已内置 **Pages Functions 代理**（`functions/api/[[path]].js` 和 `functions/images/[[path]].js`），会将 `/api/*` 与 `/images/*` 自动转发到后端 Worker，**无需任何路由配置**。
 
-Cloudflare 控制台 → Workers 和 Pages → 找到 `ccs-api` Worker → 设置 → 路由 → 添加两条路由，模式填（把 `ccs.pages.dev` 换成你实际的 Pages 域名）：
+唯一需要做的：把代理文件里的 Worker 地址改成你自己的：
 
+```js
+// functions/api/[[path]].js 和 functions/images/[[path]].js 顶部
+const WORKER_URL = 'https://ccs-api.你的用户名.workers.dev'
 ```
-ccs.pages.dev/api/*
-ccs.pages.dev/images/*
-```
 
+改完推送，Pages 自动重新部署即生效。
+
+> 如果你有自有域名并已接入 Cloudflare，也可以用 Worker 路由的方式：`你的域名/api/*` 和 `你的域名/images/*` 绑到 Worker（更直接，可省略代理层）。
 （把 `ccs.pages.dev` 换成你实际的 Pages 域名，选择该 Worker 即可。）
 
 > 域名未接入 Cloudflare 时，Pages 自带 `*.pages.dev` 域名即可，无需自有域名。
