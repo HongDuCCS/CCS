@@ -1,0 +1,31 @@
+name = "ccs-api"
+main = "src/index.ts"
+compatibility_date = "2024-12-18"
+
+# ── D1 数据库 ──────────────────────────────────────────────
+# 部署前先执行：
+#   pnpm --filter @ccs/api exec wrangler d1 create ccs-db
+# 然后把输出的 database_id 填到下面，并执行 db:migrate:remote
+[[d1_databases]]
+binding = "DB"
+database_name = "ccs-db"
+database_id = "00000000-0000-0000-0000-000000000000" # TODO: 替换为 wrangler d1 create 生成的真实 ID
+
+# ── R2 图片存储 ─────────────────────────────────────────────
+# 部署前先执行：pnpm --filter @ccs/api exec wrangler r2 bucket create ccs-images
+# 本地 dev 会自动使用本地模拟，无需真实 bucket
+[[r2_buckets]]
+binding = "IMAGES"
+bucket_name = "ccs-images"
+
+# ── 定时清理任务（每天 0 点）──────────────────────────────
+# 清理：过期会话、超 30 天的被拒申请、昨天及以前的已读通知
+# 注意：wrangler 3 本地 dev 中 [triggers] 会导致 [vars]/.dev.vars 不注入，
+# 本地测试清理接口时请临时注释本节，并在 .dev.vars 中配置 CRON_SECRET
+[triggers]
+crons = ["0 0 * * *"]
+
+# 生产环境标记（启用 Secure Cookie）：部署后执行
+#   pnpm --filter @ccs/api exec wrangler secret put ENVIRONMENT
+#   输入 production
+# 本地 dev 不设置该变量，Cookie 不带 Secure 属性，便于 http 调试

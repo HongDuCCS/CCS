@@ -1,0 +1,372 @@
+<script setup lang="ts">
+import { nextTick, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { api } from '@/api'
+import type { ArticleListItem, UserSearchItem } from '@/types'
+import { CATEGORY_LABELS } from '@/types'
+import Icon from '@/components/Icon.vue'
+
+const props = defineProps<{ open: boolean }>()
+const emit = defineEmits<{ close: [] }>()
+
+const router = useRouter()
+const input = ref<HTMLInputElement | null>(null)
+const q = ref('')
+const scope = ref<'article' | 'user'>('article')
+const results = ref<(ArticleListItem | UserSearchItem)[]>([])
+const searching = ref(false)
+const searched = ref(false)
+const activeIndex = ref(0)
+let timer: ReturnType<typeof setTimeout> | null = null
+
+watch(
+  () => props.open,
+  async (open) => {
+    if (open) {
+      q.value = ''
+      scope.value = 'article'
+      results.value = []
+      searched.value = false
+      activeIndex.value = 0
+      await nextTick()
+      input.value?.focus()
+    }
+  },
+)
+
+watch(q, () => {
+  if (timer) clearTimeout(timer)
+  const keyword = q.value.trim()
+  if (!keyword) {
+    results.value = []
+    searched.value = false
+    return
+  }
+  timer = setTimeout(() => search(keyword), 250)
+})
+
+async function search(keyword: string) {
+  searching.value = true
+  try {
+    if (scope.value === 'article') {
+      const data = await api.get<{ items: ArticleListItem[] }>(
+        `/api/articles?q=${encodeURIComponent(keyword)}&pageSize=8`,
+      )
+      results.value = data.items
+    } else {
+      const data = await api.get<{ items: UserSearchItem[] }>(
+        `/api/users?q=${encodeURIComponent(keyword)}&pageSize=8`,
+      )
+      results.value = data.items
+    }
+    activeIndex.value = 0
+    searched.value = true
+  } catch {
+    results.value = []
+  } finally {
+    searching.value = false
+  }
+}
+
+function switchScope(s: 'article' | 'user') {
+  scope.value = s
+  results.value = []
+  searched.value = false
+  activeIndex.value = 0
+  if (q.value.trim()) search(q.value.trim())
+  input.value?.focus()
+}
+
+function openItem(item: (ArticleListItem | UserSearchItem) | undefined) {
+  if (!item) return
+  emit('close')
+  if ('id' in item && 'title' in item) {
+    router.push(`/article/${(item as ArticleListItem).id}`)
+  } else {
+    router.push(`/user/${(item as UserSearchItem).username}`)
+  }
+}
+
+function isUserItem(item: ArticleListItem | UserSearchItem): item is UserSearchItem {
+  return !('title' in item)
+}
+
+function onKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape') {
+    emit('close')
+    return
+  }
+  // 左右方向键切换搜索范围（文章 / 用户）
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    e.preventDefault()
+    switchScope(scope.value === 'article' ? 'user' : 'article')
+    return
+  }
+  if (e.key === 'ArrowDown') {
+    e.preventDefault()
+    activeIndex.value = Math.min(activeIndex.value + 1, results.value.length - 1)
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault()
+    activeIndex.value = Math.max(activeIndex.value - 1, 0)
+  } else if (e.key === 'Enter') {
+    e.preventDefault()
+    openItem(results.value[activeIndex.value])
+  }
+}
+
+function fmtDate(iso: string | null) {
+  if (!iso) return ''
+  return new Date(iso).toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' })
+}
+
+onMounted(() => input.value?.focus())
+</script>
+
+<template>
+  <teleport to="body">
+    <div v-if="open" class="search-mask" @click.self="emit('close')">
+      <div class="search-panel">
+        <div class="search-input-wrap">
+          <Icon name="search" :size="17" class="search-icon" />
+          <input
+            ref="input"
+            v-model="q"
+            class="search-input"
+            :placeholder="scope === 'article' ? '搜索文章标题、摘要、正文…' : '搜索用户名、昵称…'"
+            @keydown="onKeydown"
+          />
+          <kbd class="esc-hint">Esc</kbd>
+        </div>
+
+        <div class="scope-tabs">
+          <button class="scope-tab" :class="{ active: scope === 'article' }" @click="switchScope('article')">
+            <Icon name="news" :size="14" />
+            文章
+          </button>
+          <button class="scope-tab" :class="{ active: scope === 'user' }" @click="switchScope('user')">
+            <Icon name="user" :size="14" />
+            用户
+          </button>
+        </div>
+
+        <div class="search-body">
+          <div v-if="searching" class="search-hint"><span class="spinner"></span></div>
+          <div v-else-if="!q.trim()" class="search-hint">
+            输入关键词搜索{{ scope === 'article' ? '社区文章' : '社区成员' }}<br />
+            <span class="muted" style="font-size: 12px">↑↓ 选择 · Enter 打开 · Esc 关闭</span>
+          </div>
+          <div v-else-if="searched && !results.length" class="search-hint">
+            没有找到相关{{ scope === 'article' ? '文章' : '用户' }}
+          </div>
+
+          <ul v-else class="search-results">
+            <li
+              v-for="(item, i) in results"
+              :key="(isUserItem(item) ? 'u' : 'a') + (item as any).id"
+              class="search-item"
+              :class="{ active: i === activeIndex }"
+              @mouseenter="activeIndex = i"
+              @click="openItem(item)"
+            >
+              <!-- 文章结果 -->
+              <template v-if="!isUserItem(item)">
+                <div class="item-title">
+                  {{ (item as ArticleListItem).title }}
+                  <span class="badge badge-blue" style="margin-left: 8px">
+                    {{ CATEGORY_LABELS[(item as ArticleListItem).category] ?? (item as ArticleListItem).category }}
+                  </span>
+                </div>
+                <div class="item-meta">
+                  <span>{{ (item as ArticleListItem).author_name }}</span>
+                  <span class="muted">{{ fmtDate((item as ArticleListItem).published_at) }}</span>
+                </div>
+              </template>
+
+              <!-- 用户结果 -->
+              <template v-else>
+                <div class="user-row">
+                  <img v-if="(item as UserSearchItem).avatar" :src="(item as UserSearchItem).avatar" class="user-avatar" alt="" loading="lazy" decoding="async" />
+                  <span v-else class="user-avatar user-avatar-fallback">
+                    {{ (item as UserSearchItem).nickname.slice(0, 1) }}
+                  </span>
+                  <div>
+                    <div class="item-title">
+                      {{ (item as UserSearchItem).nickname }}
+                      <span class="mono muted" style="margin-left: 6px">
+                        @{{ (item as UserSearchItem).username }}
+                      </span>
+                    </div>
+                    <div v-if="(item as UserSearchItem).signature" class="item-meta">
+                      <span class="user-sig">{{ (item as UserSearchItem).signature }}</span>
+                    </div>
+                  </div>
+                </div>
+              </template>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </teleport>
+</template>
+
+<style scoped>
+.search-mask {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.45);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 12vh;
+  z-index: 200;
+}
+
+.search-panel {
+  width: min(560px, calc(100vw - 32px));
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.25);
+  overflow: hidden;
+}
+
+.search-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 18px;
+}
+
+.search-icon {
+  color: var(--text-3);
+  flex-shrink: 0;
+}
+
+.search-input {
+  flex: 1;
+  border: none;
+  outline: none;
+  font-size: 15.5px;
+  font-family: inherit;
+  color: var(--text);
+  background: transparent;
+}
+
+.esc-hint {
+  font-family: inherit;
+  font-size: 11px;
+  color: var(--text-3);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 1px 7px;
+  background: var(--bg-soft);
+}
+
+.scope-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 8px 18px 0;
+}
+
+.scope-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  background: none;
+  padding: 5px 14px;
+  border-radius: 8px 8px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.scope-tab:hover {
+  color: var(--brand);
+  background: var(--bg-soft);
+}
+
+.scope-tab.active {
+  color: var(--brand);
+  background: var(--bg-soft);
+}
+
+.search-body {
+  max-height: 380px;
+  overflow-y: auto;
+}
+
+.search-hint {
+  text-align: center;
+  color: var(--text-3);
+  font-size: 13.5px;
+  padding: 36px 16px;
+  line-height: 1.9;
+}
+
+.search-results {
+  list-style: none;
+  padding: 6px;
+}
+
+.search-item {
+  padding: 10px 14px;
+  border-radius: 9px;
+  cursor: pointer;
+}
+
+.search-item.active {
+  background: var(--brand-light);
+}
+
+.item-title {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.item-meta {
+  display: flex;
+  gap: 12px;
+  font-size: 12.5px;
+  color: var(--text-2);
+  margin-top: 3px;
+}
+
+.user-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.user-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.user-avatar-fallback {
+  background: var(--brand);
+  color: var(--btn-text);
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+}
+
+.user-sig {
+  max-width: 300px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+</style>

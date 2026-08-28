@@ -1,0 +1,1125 @@
+import { Hono } from 'hono'
+import { cors } from 'hono/cors'
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
+import type { Context, MiddlewareHandler } from 'hono'
+import {
+  SESSION_COOKIE,
+  SESSION_TTL_DAYS,
+  SessionUser,
+  createSessionToken,
+  hashPassword,
+  randomHex,
+  verifyPassword,
+} from './auth'
+
+export interface Env {
+  DB: D1Database
+  IMAGES: R2Bucket
+  ENVIRONMENT?: string
+  /** 手动触发清理接口的密钥（可选） */
+  CRON_SECRET?: string
+}
+
+type AppEnv = {
+  Bindings: Env
+  Variables: { user: SessionUser }
+}
+
+const app = new Hono<AppEnv>()
+
+app.use(
+  '*',
+  cors({
+    origin: ['http://localhost:5173', 'http://127.0.0.1:5173'],
+    credentials: true,
+    allowHeaders: ['Content-Type', 'Authorization'],
+    allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  }),
+)
+
+// ─────────────────────────── 通用工具 ───────────────────────────
+
+const CATEGORIES: Record<string, string> = {
+  news: '社区新闻',
+  project: '项目动态',
+  knowledge: '知识分享',
+  event: '活动通知',
+}
+
+function nowIso(): string {
+  return new Date().toISOString()
+}
+
+function expiresIso(days: number): string {
+  return new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString()
+}
+
+function jsonError(message: string, status: number = 400) {
+  return new Response(JSON.stringify({ error: message }), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+async function getUserBySession(c: Context<AppEnv>): Promise<SessionUser | null> {
+  const token = getCookie(c, SESSION_COOKIE)
+  if (!token) return null
+  const row = await c.env.DB.prepare(
+    `SELECT u.id, u.username, u.nickname, u.role, u.status, u.avatar, u.signature, u.contact
+     FROM sessions s JOIN users u ON u.id = s.user_id
+     WHERE s.token = ? AND s.expires_at > ?`,
+  )
+    .bind(token, nowIso())
+    .first<SessionUser>()
+  return row ?? null
+}
+
+/** 登录校验中间件 */
+const requireUser: MiddlewareHandler<AppEnv> = async (c, next) => {
+  const user = await getUserBySession(c)
+  if (!user) return jsonError('未登录或会话已过期', 401)
+  if (user.status !== 'active') return jsonError('账号已被禁用', 403)
+  c.set('user', user)
+  await next()
+}
+
+/** 管理员校验中间件 */
+const requireAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {
+  const user = await getUserBySession(c)
+  if (!user) return jsonError('未登录或会话已过期', 401)
+  if (user.status !== 'active') return jsonError('账号已被禁用', 403)
+  if (user.role !== 'admin') return jsonError('需要管理员权限', 403)
+  c.set('user', user)
+  await next()
+}
+
+// ─────────────────────────── 公开：状态检查 ───────────────────────────
+
+app.get('/api/health', (c) => c.json({ ok: true, time: nowIso() }))
+
+app.get('/api/categories', (c) => c.json(CATEGORIES))
+
+// ─────────────────────────── 公开：用户 ───────────────────────────
+
+/** 搜索用户（按用户名/昵称模糊匹配，仅正常账号） */
+app.get('/api/users', async (c) => {
+  const q = (c.req.query('q') ?? '').trim().slice(0, 50)
+  if (!q) return c.json({ items: [] })
+  const pageSize = Math.min(20, Math.max(1, parseInt(c.req.query('pageSize') ?? '10', 10) || 10))
+  const { results } = await c.env.DB.prepare(
+    `SELECT id, username, nickname, avatar, signature
+     FROM users
+     WHERE status = 'active' AND (username LIKE ? OR nickname LIKE ?)
+     ORDER BY id ASC LIMIT ?`,
+  )
+    .bind(`%${q}%`, `%${q}%`, pageSize)
+    .all<any>()
+  return c.json({ items: results })
+})
+
+/** 用户个人资料（公开）：基本信息 + 已发布文章 */
+app.get('/api/users/:username', async (c) => {
+  const username = (c.req.param('username') ?? '').trim().toLowerCase()
+  if (!username) return jsonError('用户不存在', 404)
+
+  const user = await c.env.DB.prepare(
+    `SELECT id, username, nickname, avatar, signature, contact, role, status, created_at
+     FROM users WHERE username = ?`,
+  )
+    .bind(username)
+    .first<any>()
+  if (!user || user.status !== 'active') return jsonError('用户不存在', 404)
+
+  const { results } = await c.env.DB.prepare(
+    `SELECT a.id, a.title, a.summary, a.category, a.cover, a.published_at, a.created_at
+     FROM articles a
+     WHERE a.author_id = ? AND a.status = 'published'
+     ORDER BY a.published_at DESC LIMIT 50`,
+  )
+    .bind(user.id)
+    .all<any>()
+
+  return c.json({
+    user: {
+      username: user.username,
+      nickname: user.nickname,
+      avatar: user.avatar ?? '',
+      signature: user.signature ?? '',
+      contact: user.contact ?? '',
+      role: user.role,
+      created_at: user.created_at,
+    },
+    articles: results,
+  })
+})
+
+// ─────────────────────────── 图片上传与读取 ───────────────────────────
+
+const MAX_IMAGE_SIZE = 5 * 1024 * 1024 // 5MB
+
+/** 本地上传图片（登录用户）：存 R2，返回可访问 URL */
+app.post('/api/upload', requireUser, async (c: Context<AppEnv>) => {
+  const form = await c.req.formData().catch(() => null)
+  const raw = form?.get('file')
+  if (!raw || typeof raw === 'string') return jsonError('请选择要上传的图片文件')
+  const file = raw as unknown as {
+    name: string
+    type: string
+    size: number
+    arrayBuffer(): Promise<ArrayBuffer>
+  }
+  if (file.size > MAX_IMAGE_SIZE) return jsonError('图片不能超过 5MB')
+  if (!file.type.startsWith('image/')) return jsonError('只支持上传图片文件')
+
+  const ext = (file.name.split('.').pop() ?? 'png')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '')
+    .slice(0, 8) || 'png'
+  const key = `uploads/${new Date().getFullYear()}/${new Date().getMonth() + 1}/${randomHex(16)}.${ext}`
+
+  await c.env.IMAGES.put(key, await file.arrayBuffer(), {
+    httpMetadata: { contentType: file.type },
+  })
+  const origin = new URL(c.req.url).origin
+  return c.json({ ok: true, url: `${origin}/images/${key}` }, 201)
+})
+
+/** 读取图片（公开） */
+app.get('/images/*', async (c) => {
+  const key = c.req.path.replace(/^\/images\//, '')
+  if (!key || key.includes('..')) return jsonError('图片不存在', 404)
+  const obj = await c.env.IMAGES.get(key)
+  if (!obj) return jsonError('图片不存在', 404)
+  return new Response(obj.body, {
+    headers: {
+      'Content-Type': obj.httpMetadata?.contentType ?? 'image/png',
+      'Cache-Control': 'public, max-age=31536000, immutable',
+    },
+  })
+})
+
+// ─────────────────────────── 认证 ───────────────────────────
+
+/** 邀请码预检：验证邀请码是否有效，并返回是否已预置账号信息 */
+app.post('/api/auth/invite/check', async (c) => {
+  const body = await c.req.json().catch(() => null)
+  if (!body) return jsonError('请求格式错误')
+  const code = String(body.code ?? '').trim().toUpperCase()
+  if (!code) return jsonError('请输入邀请码')
+
+  const inv = await c.env.DB.prepare(
+    `SELECT code, max_uses, used_count, preset_username, preset_nickname FROM invite_codes WHERE code = ?`,
+  )
+    .bind(code)
+    .first<any>()
+  if (!inv) return jsonError('邀请码无效，请检查后重试', 404)
+  if (inv.used_count >= inv.max_uses) {
+    await c.env.DB.prepare(`DELETE FROM invite_codes WHERE code = ?`).bind(code).run()
+    return jsonError('邀请码已被用完，请联系管理员获取新的邀请码', 400)
+  }
+
+  return c.json({
+    ok: true,
+    code: inv.code,
+    preset: !!inv.preset_username,
+    username: inv.preset_username ?? null,
+    nickname: inv.preset_nickname ?? null,
+  })
+})
+
+/** 申请加入：填写邀请码 → 直接注册为成员；无邀请码 → 提交申请等待管理员审核 */
+app.post('/api/auth/apply', async (c) => {
+  const body = await c.req.json().catch(() => null)
+  if (!body) return jsonError('请求格式错误')
+  const inviteCode = String(body.inviteCode ?? '').trim().toUpperCase()
+  const username = String(body.username ?? '').trim().toLowerCase()
+  const nickname = String(body.nickname ?? '').trim()
+  const password = String(body.password ?? '')
+  const contact = String(body.contact ?? '').trim()
+  const intro = String(body.intro ?? '').trim()
+  const fields = String(body.fields ?? '').trim()
+  const reason = String(body.reason ?? '').trim()
+
+  const usernameTaken = async (u: string) =>
+    !!(await c.env.DB.prepare(
+      `SELECT 1 FROM users WHERE username = ? UNION SELECT 1 FROM applications WHERE username = ?`,
+    )
+      .bind(u, u)
+      .first())
+
+  // ── 邀请码注册（免审核，默认成员） ──
+  if (inviteCode) {
+    const inv = await c.env.DB.prepare(`SELECT * FROM invite_codes WHERE code = ?`)
+      .bind(inviteCode)
+      .first<any>()
+    if (!inv) return jsonError('邀请码无效', 400)
+    if (inv.used_count >= inv.max_uses) {
+      await c.env.DB.prepare(`DELETE FROM invite_codes WHERE code = ?`).bind(inviteCode).run()
+      return jsonError('邀请码已被用完，请联系管理员获取新的邀请码', 400)
+    }
+
+    let finalUsername = username
+    let finalNickname = nickname
+    let finalHash = ''
+    let finalSalt = ''
+
+    if (inv.preset_username) {
+      // 管理员预置账号：账号信息以预置为准，忽略表单中的用户名/昵称/密码
+      finalUsername = inv.preset_username
+      finalNickname = inv.preset_nickname
+      finalHash = inv.preset_password_hash
+      finalSalt = inv.preset_password_salt
+    } else {
+      if (!/^[a-z0-9_]{3,20}$/.test(finalUsername)) {
+        return jsonError('用户名需为 3-20 位字母、数字或下划线')
+      }
+      if (!finalNickname || finalNickname.length > 30) {
+        return jsonError('昵称不能为空且不超过 30 字')
+      }
+      if (password.length < 6 || password.length > 64) {
+        return jsonError('密码长度需为 6-64 位')
+      }
+      const r = await hashPassword(password)
+      finalHash = r.hash
+      finalSalt = r.salt
+    }
+
+    if (await usernameTaken(finalUsername)) return jsonError('该用户名已被使用')
+
+    await c.env.DB.batch([
+      c.env.DB.prepare(
+        `INSERT INTO users (username, nickname, password_hash, password_salt, role, status)
+         VALUES (?, ?, ?, ?, 'member', 'active')`,
+      ).bind(finalUsername, finalNickname, finalHash, finalSalt),
+      c.env.DB.prepare(`UPDATE invite_codes SET used_count = used_count + 1 WHERE code = ?`).bind(
+        inviteCode,
+      ),
+    ])
+    // 次数用完自动删除
+    if (inv.used_count + 1 >= inv.max_uses) {
+      await c.env.DB.prepare(`DELETE FROM invite_codes WHERE code = ?`).bind(inviteCode).run()
+    }
+    return c.json({ ok: true, invited: true, message: '邀请码注册成功，快去登录吧' }, 201)
+  }
+
+  // ── 自主申请（等待审核） ──
+  if (!/^[a-z0-9_]{3,20}$/.test(username)) {
+    return jsonError('用户名需为 3-20 位字母、数字或下划线')
+  }
+  if (!nickname || nickname.length > 30) return jsonError('昵称不能为空且不超过 30 字')
+  if (password.length < 6 || password.length > 64) return jsonError('密码长度需为 6-64 位')
+  if (reason.length > 1000) return jsonError('申请理由过长')
+  if (await usernameTaken(username)) return jsonError('该用户名已被使用')
+
+  const { salt, hash } = await hashPassword(password)
+  await c.env.DB.prepare(
+    `INSERT INTO applications (username, nickname, password_hash, password_salt, contact, intro, fields, reason)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(username, nickname, hash, salt, contact, intro, fields, reason)
+    .run()
+
+  return c.json({ ok: true, message: '申请已提交，请等待管理员审核' }, 201)
+})
+
+/** 登录 */
+app.post('/api/auth/login', async (c) => {
+  const body = await c.req.json().catch(() => null)
+  if (!body) return jsonError('请求格式错误')
+  const username = String(body.username ?? '').trim().toLowerCase()
+  const password = String(body.password ?? '')
+
+  const user = await c.env.DB.prepare(
+    `SELECT id, username, nickname, password_hash, password_salt, role, status, avatar, signature, contact FROM users WHERE username = ?`,
+  )
+    .bind(username)
+    .first<any>()
+  if (!user) return jsonError('用户名或密码错误', 401)
+  const ok = await verifyPassword(password, user.password_salt, user.password_hash)
+  if (!ok) return jsonError('用户名或密码错误', 401)
+  if (user.status !== 'active') return jsonError('账号已被禁用', 403)
+
+  const token = createSessionToken()
+  await c.env.DB.prepare(`INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)`)
+    .bind(token, user.id, expiresIso(SESSION_TTL_DAYS))
+    .run()
+
+  setCookie(c, SESSION_COOKIE, token, {
+    httpOnly: true,
+    sameSite: 'Lax',
+    secure: c.env.ENVIRONMENT === 'production',
+    path: '/',
+    maxAge: SESSION_TTL_DAYS * 24 * 60 * 60,
+  })
+
+  return c.json({
+    ok: true,
+    user: {
+      id: user.id,
+      username: user.username,
+      nickname: user.nickname,
+      role: user.role,
+      avatar: user.avatar ?? '',
+      signature: user.signature ?? '',
+      contact: user.contact ?? '',
+    },
+  })
+})
+
+/** 登出 */
+app.post('/api/auth/logout', async (c) => {
+  const token = getCookie(c, SESSION_COOKIE)
+  if (token) {
+    await c.env.DB.prepare(`DELETE FROM sessions WHERE token = ?`).bind(token).run()
+  }
+  deleteCookie(c, SESSION_COOKIE, { path: '/' })
+  return c.json({ ok: true })
+})
+
+/** 当前登录用户 */
+app.get('/api/auth/me', async (c) => {
+  const user = await getUserBySession(c)
+  if (!user) return c.json({ user: null })
+  return c.json({ user })
+})
+
+// ─────────────────────────── 公开：文章 ───────────────────────────
+
+app.get('/api/articles', async (c) => {
+  const category = c.req.query('category') ?? ''
+  const q = (c.req.query('q') ?? '').trim().slice(0, 50)
+  const page = Math.max(1, parseInt(c.req.query('page') ?? '1', 10) || 1)
+  const pageSize = Math.min(20, Math.max(1, parseInt(c.req.query('pageSize') ?? '10', 10) || 10))
+  const offset = (page - 1) * pageSize
+
+  const where = [
+    category && CATEGORIES[category] ? 'AND a.category = ?' : '',
+    q ? 'AND (a.title LIKE ? OR a.summary LIKE ? OR a.content LIKE ?)' : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+  const params: unknown[] = [
+    ...(category && CATEGORIES[category] ? [category] : []),
+    ...(q ? [`%${q}%`, `%${q}%`, `%${q}%`] : []),
+  ]
+
+  const list = await c.env.DB.prepare(
+    `SELECT a.id, a.title, a.summary, a.category, a.cover, a.published_at, a.created_at,
+            u.nickname AS author_name, u.username AS author_username, u.avatar AS author_avatar
+     FROM articles a JOIN users u ON u.id = a.author_id
+     WHERE a.status = 'published' ${where}
+     ORDER BY a.published_at DESC LIMIT ? OFFSET ?`,
+  )
+    .bind(...params, pageSize, offset)
+    .all<any>()
+
+  const countRow = await c.env.DB.prepare(
+    `SELECT COUNT(*) AS total FROM articles a WHERE a.status = 'published' ${where}`,
+  )
+    .bind(...params)
+    .first<{ total: number }>()
+
+  return c.json({
+    items: list.results,
+    total: countRow?.total ?? 0,
+    page,
+    pageSize,
+    pages: Math.max(1, Math.ceil((countRow?.total ?? 0) / pageSize)),
+  })
+})
+
+app.get('/api/articles/:id', async (c) => {
+  const id = Number(c.req.param('id'))
+  if (!Number.isInteger(id) || id <= 0) return jsonError('文章不存在', 404)
+  const row = await c.env.DB.prepare(
+    `SELECT a.id, a.title, a.summary, a.content, a.category, a.cover, a.status,
+            a.published_at, a.created_at, a.updated_at,
+            u.nickname AS author_name, u.username AS author_username,
+            u.avatar AS author_avatar, u.signature AS author_signature,
+            u.role AS author_role, u.contact AS author_contact, u.created_at AS author_created_at
+     FROM articles a JOIN users u ON u.id = a.author_id
+     WHERE a.id = ?`,
+  )
+    .bind(id)
+    .first<any>()
+  if (!row) return jsonError('文章不存在', 404)
+  // 草稿仅作者本人或管理员可读
+  if (row.status !== 'published') {
+    const user = await getUserBySession(c)
+    if (!user || (user.role !== 'admin' && user.id !== row.author_id)) {
+      return jsonError('文章不存在', 404)
+    }
+  }
+  return c.json({ article: row })
+})
+
+// ─────────────────────────── 登录用户：文章投稿 ───────────────────────────
+
+/** 投稿（所有登录用户可写；成员投稿为草稿待审核，管理员直接发布；新闻分类仅管理员可写） */
+app.post('/api/articles', requireUser, async (c: Context<AppEnv>) => {
+  const user = c.get('user') as SessionUser
+  const body = await c.req.json().catch(() => null)
+  if (!body) return jsonError('请求格式错误')
+  const title = String(body.title ?? '').trim()
+  const content = String(body.content ?? '').trim()
+  if (!title || title.length > 120) return jsonError('标题不能为空且不超过 120 字')
+  if (!content) return jsonError('正文不能为空')
+  const summary = String(body.summary ?? '').trim().slice(0, 300)
+  const category = CATEGORIES[String(body.category ?? 'news')] ? String(body.category) : 'news'
+  const cover = String(body.cover ?? '').trim().slice(0, 500)
+  const isAdmin = user.role === 'admin'
+  if (!isAdmin && category === 'news') {
+    return jsonError('新闻分类仅管理员可以发布', 403)
+  }
+  const status = isAdmin ? 'published' : 'draft'
+  const publishedAt = isAdmin ? nowIso() : null
+
+  const result = await c.env.DB.prepare(
+    `INSERT INTO articles (title, summary, content, category, cover, author_id, status, published_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(title, summary, content, category, cover, user.id, status, publishedAt)
+    .run()
+
+  return c.json(
+    {
+      ok: true,
+      id: result.meta.last_row_id,
+      message: isAdmin ? '发布成功' : '投稿成功，等待管理员审核',
+    },
+    201,
+  )
+})
+
+/** 编辑自己的文章（管理员可编辑任意文章） */
+app.patch('/api/articles/:id', requireUser, async (c: Context<AppEnv>) => {
+  const user = c.get('user') as SessionUser
+  const id = Number(c.req.param('id'))
+  if (!Number.isInteger(id) || id <= 0) return jsonError('文章不存在', 404)
+
+  const article = await c.env.DB.prepare(`SELECT * FROM articles WHERE id = ?`).bind(id).first<any>()
+  if (!article) return jsonError('文章不存在', 404)
+  if (user.role !== 'admin' && article.author_id !== user.id) return jsonError('没有权限', 403)
+
+  const body = await c.req.json().catch(() => null)
+  if (!body) return jsonError('请求格式错误')
+  const title = String(body.title ?? article.title).trim()
+  const content = String(body.content ?? article.content).trim()
+  if (!title || title.length > 120) return jsonError('标题不能为空且不超过 120 字')
+  if (!content) return jsonError('正文不能为空')
+  const summary = String(body.summary ?? article.summary).trim().slice(0, 300)
+  const category = CATEGORIES[String(body.category ?? article.category)]
+    ? String(body.category)
+    : article.category
+  // 成员不能把文章分类改为新闻（新闻仅管理员可发布）
+  if (user.role !== 'admin' && category === 'news' && article.category !== 'news') {
+    return jsonError('新闻分类仅管理员可以发布', 403)
+  }
+  const cover = String(body.cover ?? article.cover).trim().slice(0, 500)
+
+  await c.env.DB.prepare(
+    `UPDATE articles SET title = ?, summary = ?, content = ?, category = ?, cover = ?, updated_at = ? WHERE id = ?`,
+  )
+    .bind(title, summary, content, category, cover, nowIso(), id)
+    .run()
+
+  return c.json({ ok: true })
+})
+
+/** 删除自己的文章（管理员可删除任意文章） */
+app.delete('/api/articles/:id', requireUser, async (c: Context<AppEnv>) => {
+  const user = c.get('user') as SessionUser
+  const id = Number(c.req.param('id'))
+  if (!Number.isInteger(id) || id <= 0) return jsonError('文章不存在', 404)
+
+  const article = await c.env.DB.prepare(`SELECT id, author_id FROM articles WHERE id = ?`)
+    .bind(id)
+    .first<any>()
+  if (!article) return jsonError('文章不存在', 404)
+  if (user.role !== 'admin' && article.author_id !== user.id) return jsonError('没有权限', 403)
+
+  await c.env.DB.prepare(`DELETE FROM articles WHERE id = ?`).bind(id).run()
+  return c.json({ ok: true })
+})
+
+// ─────────────────────────── 管理后台 ───────────────────────────
+
+/** 统计信息（管理员） */
+app.get('/api/admin/stats', requireAdmin, async (c: Context<AppEnv>) => {
+  const row = await c.env.DB.prepare(
+    `SELECT
+       (SELECT COUNT(*) FROM users) AS users,
+       (SELECT COUNT(*) FROM users WHERE role = 'admin') AS admins,
+       (SELECT COUNT(*) FROM applications WHERE status = 'pending') AS pending_applications,
+       (SELECT COUNT(*) FROM articles) AS articles,
+       (SELECT COUNT(*) FROM articles WHERE status = 'draft') AS pending_articles,
+       (SELECT COUNT(*) FROM articles WHERE status = 'published') AS published_articles`,
+  )
+    .first<any>()
+  return c.json({ stats: row })
+})
+
+/** 申请列表（管理员） */
+app.get('/api/admin/applications', requireAdmin, async (c: Context<AppEnv>) => {
+  const status = c.req.query('status') ?? ''
+  const where = ['pending', 'approved', 'rejected'].includes(status) ? 'WHERE status = ?' : ''
+  const params = ['pending', 'approved', 'rejected'].includes(status) ? [status] : []
+  const { results } = await c.env.DB.prepare(
+    `SELECT id, username, nickname, contact, intro, fields, reason, status, created_at, reviewed_at
+     FROM applications ${where} ORDER BY created_at DESC`,
+  )
+    .bind(...params)
+    .all<any>()
+  return c.json({ items: results })
+})
+
+/** 通过申请（管理员）：事务性创建用户 */
+app.post('/api/admin/applications/:id/approve', requireAdmin, async (c: Context<AppEnv>) => {
+  const admin = c.get('user') as SessionUser
+  const id = Number(c.req.param('id'))
+  const app_ = await c.env.DB.prepare(
+    `SELECT * FROM applications WHERE id = ? AND status = 'pending'`,
+  )
+    .bind(id)
+    .first<any>()
+  if (!app_) return jsonError('申请不存在或已处理', 404)
+
+  const existing = await c.env.DB.prepare(`SELECT 1 FROM users WHERE username = ?`)
+    .bind(app_.username)
+    .first()
+  if (existing) {
+    await c.env.DB.prepare(
+      `UPDATE applications SET status = 'rejected', reviewed_by = ?, reviewed_at = ? WHERE id = ?`,
+    )
+      .bind(admin.id, nowIso(), id)
+      .run()
+    return jsonError('用户名已被占用，申请已自动拒绝', 409)
+  }
+
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `INSERT INTO users (username, nickname, password_hash, password_salt, role)
+       VALUES (?, ?, ?, ?, 'member')`,
+    ).bind(app_.username, app_.nickname, app_.password_hash, app_.password_salt),
+    c.env.DB.prepare(
+      `UPDATE applications SET status = 'approved', reviewed_by = ?, reviewed_at = ? WHERE id = ?`,
+    ).bind(admin.id, nowIso(), id),
+  ])
+
+  return c.json({ ok: true, message: `已通过 ${app_.nickname} 的申请` })
+})
+
+/** 拒绝申请（管理员） */
+app.post('/api/admin/applications/:id/reject', requireAdmin, async (c: Context<AppEnv>) => {
+  const admin = c.get('user') as SessionUser
+  const id = Number(c.req.param('id'))
+  const result = await c.env.DB.prepare(
+    `UPDATE applications SET status = 'rejected', reviewed_by = ?, reviewed_at = ?
+     WHERE id = ? AND status = 'pending'`,
+  )
+    .bind(admin.id, nowIso(), id)
+    .run()
+  if (result.meta.changes === 0) return jsonError('申请不存在或已处理', 404)
+  return c.json({ ok: true })
+})
+
+/** 成员列表（管理员） */
+app.get('/api/admin/users', requireAdmin, async (c: Context<AppEnv>) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT id, username, nickname, role, status, avatar, signature, contact, created_at FROM users ORDER BY id ASC`,
+  ).all<any>()
+  return c.json({ items: results })
+})
+
+/** 修改账号信息：昵称 / 用户名 / 角色 / 状态（管理员） */
+app.patch('/api/admin/users/:id', requireAdmin, async (c: Context<AppEnv>) => {
+  const admin = c.get('user') as SessionUser
+  const id = Number(c.req.param('id'))
+  if (id === admin.id) return jsonError('不能修改自己的账号信息，请到账号设置中修改')
+  const body = await c.req.json().catch(() => null)
+  const user = await c.env.DB.prepare(`SELECT id FROM users WHERE id = ?`).bind(id).first<any>()
+  if (!user) return jsonError('用户不存在', 404)
+
+  if (body?.nickname !== undefined) {
+    const nickname = String(body.nickname).trim()
+    if (!nickname || nickname.length > 30) return jsonError('昵称不能为空且不超过 30 字')
+    await c.env.DB.prepare(`UPDATE users SET nickname = ? WHERE id = ?`).bind(nickname, id).run()
+  }
+  if (body?.username !== undefined) {
+    const username = String(body.username).trim().toLowerCase()
+    if (!/^[a-z0-9_]{3,20}$/.test(username)) {
+      return jsonError('用户名需为 3-20 位字母、数字或下划线')
+    }
+    const dup = await c.env.DB.prepare(
+      `SELECT 1 FROM users WHERE username = ? AND id != ?`,
+    )
+      .bind(username, id)
+      .first()
+    if (dup) return jsonError('该用户名已被其他账号使用')
+    await c.env.DB.prepare(`UPDATE users SET username = ? WHERE id = ?`).bind(username, id).run()
+  }
+  if (body?.role !== undefined) {
+    if (!['admin', 'member'].includes(body.role)) return jsonError('角色不合法')
+    await c.env.DB.prepare(`UPDATE users SET role = ? WHERE id = ?`).bind(body.role, id).run()
+  }
+  if (body?.status !== undefined) {
+    if (!['active', 'banned'].includes(body.status)) return jsonError('状态不合法')
+    await c.env.DB.prepare(`UPDATE users SET status = ? WHERE id = ?`).bind(body.status, id).run()
+    if (body.status === 'banned') {
+      await c.env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(id).run()
+    }
+  }
+  if (body?.avatar !== undefined) {
+    const avatar = String(body.avatar).trim().slice(0, 500)
+    await c.env.DB.prepare(`UPDATE users SET avatar = ? WHERE id = ?`).bind(avatar, id).run()
+  }
+  if (body?.signature !== undefined) {
+    const signature = String(body.signature).trim().slice(0, 200)
+    await c.env.DB.prepare(`UPDATE users SET signature = ? WHERE id = ?`).bind(signature, id).run()
+  }
+  if (body?.contact !== undefined) {
+    let contact = ''
+    if (Array.isArray(body.contact)) {
+      contact = JSON.stringify(body.contact).slice(0, 1000)
+    } else {
+      contact = String(body.contact).trim().slice(0, 1000)
+    }
+    await c.env.DB.prepare(`UPDATE users SET contact = ? WHERE id = ?`).bind(contact, id).run()
+  }
+  return c.json({ ok: true, message: '账号信息已更新' })
+})
+
+/** 某成员的全部文章（管理员） */
+app.get('/api/admin/users/:id/articles', requireAdmin, async (c: Context<AppEnv>) => {
+  const id = Number(c.req.param('id'))
+  const { results } = await c.env.DB.prepare(
+    `SELECT a.id, a.title, a.category, a.status, a.created_at, a.updated_at,
+            u.nickname AS author_name
+     FROM articles a JOIN users u ON u.id = a.author_id
+     WHERE a.author_id = ? ORDER BY a.updated_at DESC`,
+  )
+    .bind(id)
+    .all<any>()
+  return c.json({ items: results })
+})
+
+/** 删除成员（管理员，不能删除自己） */
+app.delete('/api/admin/users/:id', requireAdmin, async (c: Context<AppEnv>) => {
+  const admin = c.get('user') as SessionUser
+  const id = Number(c.req.param('id'))
+  if (id === admin.id) return jsonError('不能删除自己')
+  const result = await c.env.DB.prepare(`DELETE FROM users WHERE id = ?`).bind(id).run()
+  if (result.meta.changes === 0) return jsonError('用户不存在', 404)
+  return c.json({ ok: true })
+})
+
+// ─────────────────────────── 邀请码管理（管理员） ───────────────────────────
+
+/** 邀请码列表（管理员） */
+app.get('/api/admin/invite-codes', requireAdmin, async (c: Context<AppEnv>) => {
+  const { results } = await c.env.DB.prepare(
+    `SELECT code, max_uses, used_count, preset_username, preset_nickname, created_by, created_at
+     FROM invite_codes ORDER BY created_at DESC`,
+  ).all<any>()
+  return c.json({ items: results })
+})
+
+/** 生成邀请码（管理员）：可设使用次数；可选预置账号（用户名/昵称/密码） */
+app.post('/api/admin/invite-codes', requireAdmin, async (c: Context<AppEnv>) => {
+  const admin = c.get('user') as SessionUser
+  const body = await c.req.json().catch(() => null)
+  if (!body) return jsonError('请求格式错误')
+
+  const maxUses = Math.floor(Number(body.maxUses ?? 1))
+  if (!Number.isFinite(maxUses) || maxUses < 1 || maxUses > 100) {
+    return jsonError('使用次数需为 1-100 的整数')
+  }
+
+  const presetUsername = String(body.presetUsername ?? '').trim().toLowerCase()
+  const presetNickname = String(body.presetNickname ?? '').trim()
+  const presetPassword = String(body.presetPassword ?? '')
+  const hasPreset = !!(presetUsername || presetNickname || presetPassword)
+  if (hasPreset && maxUses !== 1) {
+    return jsonError('预置账号仅限使用次数为 1 的邀请码', 400)
+  }
+  if (hasPreset) {
+    if (!/^[a-z0-9_]{3,20}$/.test(presetUsername)) {
+      return jsonError('预置用户名需为 3-20 位字母、数字或下划线')
+    }
+    if (!presetNickname || presetNickname.length > 30) {
+      return jsonError('预置昵称不能为空且不超过 30 字')
+    }
+    if (presetPassword.length < 6 || presetPassword.length > 64) {
+      return jsonError('预置密码长度需为 6-64 位')
+    }
+    const taken = await c.env.DB.prepare(
+      `SELECT 1 FROM users WHERE username = ? UNION SELECT 1 FROM applications WHERE username = ?`,
+    )
+      .bind(presetUsername, presetUsername)
+      .first()
+    if (taken) return jsonError('预置用户名已被占用')
+  }
+
+  // 邀请码：自定义或自动生成（去除易混淆字符）
+  let code = String(body.code ?? '').trim().toUpperCase()
+  if (code) {
+    if (!/^[A-Z0-9]{4,20}$/.test(code)) return jsonError('邀请码需为 4-20 位大写字母或数字')
+    const dup = await c.env.DB.prepare(`SELECT 1 FROM invite_codes WHERE code = ?`)
+      .bind(code)
+      .first()
+    if (dup) return jsonError('该邀请码已存在')
+  } else {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+    for (let i = 0; i < 5; i++) {
+      code = Array.from(crypto.getRandomValues(new Uint8Array(8)))
+        .map((b) => chars[b % chars.length])
+        .join('')
+      const dup = await c.env.DB.prepare(`SELECT 1 FROM invite_codes WHERE code = ?`)
+        .bind(code)
+        .first()
+      if (!dup) break
+    }
+  }
+
+  let hash = ''
+  let salt = ''
+  if (hasPreset) {
+    const r = await hashPassword(presetPassword)
+    hash = r.hash
+    salt = r.salt
+  }
+
+  await c.env.DB.prepare(
+    `INSERT INTO invite_codes (code, max_uses, preset_username, preset_nickname, preset_password_hash, preset_password_salt, created_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(
+      code,
+      maxUses,
+      presetUsername || null,
+      presetNickname || null,
+      hash || null,
+      salt || null,
+      admin.id,
+    )
+    .run()
+
+  return c.json(
+    { ok: true, code, message: hasPreset ? '邀请码已生成（已绑定账号）' : '邀请码已生成' },
+    201,
+  )
+})
+
+/** 删除邀请码（管理员） */
+app.delete('/api/admin/invite-codes/:code', requireAdmin, async (c: Context<AppEnv>) => {
+  const code = (c.req.param('code') ?? '').toUpperCase()
+  const result = await c.env.DB.prepare(`DELETE FROM invite_codes WHERE code = ?`).bind(code).run()
+  if (result.meta.changes === 0) return jsonError('邀请码不存在', 404)
+  return c.json({ ok: true })
+})
+
+/** 后台文章列表（管理员看全部；成员看自己的） */
+app.get('/api/admin/articles', requireUser, async (c: Context<AppEnv>) => {
+  const user = c.get('user') as SessionUser
+  const where = user.role === 'admin' ? '' : 'WHERE a.author_id = ?'
+  const params = user.role === 'admin' ? [] : [user.id]
+  const { results } = await c.env.DB.prepare(
+    `SELECT a.id, a.title, a.category, a.status, a.created_at, a.updated_at,
+            u.nickname AS author_name, u.avatar AS author_avatar
+     FROM articles a JOIN users u ON u.id = a.author_id
+     ${where} ORDER BY a.updated_at DESC`,
+  )
+    .bind(...params)
+    .all<any>()
+  return c.json({ items: results })
+})
+
+/** 发布 / 下架文章（管理员） */
+app.patch('/api/admin/articles/:id/publish', requireAdmin, async (c: Context<AppEnv>) => {
+  const id = Number(c.req.param('id'))
+  const body = await c.req.json().catch(() => null)
+  const publish = body?.publish === true
+  const article = await c.env.DB.prepare(`SELECT id, status FROM articles WHERE id = ?`)
+    .bind(id)
+    .first<any>()
+  if (!article) return jsonError('文章不存在', 404)
+
+  if (publish && article.status !== 'published') {
+    await c.env.DB.prepare(
+      `UPDATE articles SET status = 'published', published_at = ?, updated_at = ? WHERE id = ?`,
+    )
+      .bind(nowIso(), nowIso(), id)
+      .run()
+  } else if (!publish && article.status === 'published') {
+    await c.env.DB.prepare(
+      `UPDATE articles SET status = 'draft', updated_at = ? WHERE id = ?`,
+    )
+      .bind(nowIso(), id)
+      .run()
+  }
+  return c.json({ ok: true, message: publish ? '已发布' : '已下架' })
+})
+
+/** 重置密码（管理员，为成员生成随机密码返回一次） */
+app.post('/api/admin/users/:id/reset-password', requireAdmin, async (c: Context<AppEnv>) => {
+  const admin = c.get('user') as SessionUser
+  const id = Number(c.req.param('id'))
+  if (id === admin.id) return jsonError('不能重置自己的密码')
+  const user = await c.env.DB.prepare(`SELECT id FROM users WHERE id = ?`).bind(id).first<any>()
+  if (!user) return jsonError('用户不存在', 404)
+
+  const newPassword = randomHex(12)
+  const { salt, hash } = await hashPassword(newPassword)
+  await c.env.DB.prepare(
+    `UPDATE users SET password_hash = ?, password_salt = ? WHERE id = ?`,
+  )
+    .bind(hash, salt, id)
+    .run()
+  await c.env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(id).run()
+  return c.json({ ok: true, newPassword })
+})
+
+/** 修改自己的密码 */
+app.post('/api/auth/change-password', requireUser, async (c: Context<AppEnv>) => {
+  const user = c.get('user') as SessionUser
+  const body = await c.req.json().catch(() => null)
+  if (!body) return jsonError('请求格式错误')
+  const oldPassword = String(body.oldPassword ?? '')
+  const newPassword = String(body.newPassword ?? '')
+  if (newPassword.length < 6 || newPassword.length > 64) return jsonError('新密码长度需为 6-64 位')
+
+  const row = await c.env.DB.prepare(
+    `SELECT password_hash, password_salt FROM users WHERE id = ?`,
+  )
+    .bind(user.id)
+    .first<any>()
+  if (!row) return jsonError('用户不存在', 404)
+  const ok = await verifyPassword(oldPassword, row.password_salt, row.password_hash)
+  if (!ok) return jsonError('原密码错误', 401)
+
+  const { salt, hash } = await hashPassword(newPassword)
+  await c.env.DB.prepare(`UPDATE users SET password_hash = ?, password_salt = ? WHERE id = ?`)
+    .bind(hash, salt, user.id)
+    .run()
+  return c.json({ ok: true, message: '密码已修改' })
+})
+
+/** 修改自己的账号信息：昵称、用户名（校验唯一性，排除自己） */
+app.patch('/api/auth/profile', requireUser, async (c: Context<AppEnv>) => {
+  const user = c.get('user') as SessionUser
+  const body = await c.req.json().catch(() => null)
+  if (!body) return jsonError('请求格式错误')
+
+  const nickname = String(body.nickname ?? user.nickname).trim()
+  if (!nickname || nickname.length > 30) return jsonError('昵称不能为空且不超过 30 字')
+
+  const avatar = String(body.avatar ?? user.avatar ?? '').trim().slice(0, 500)
+  const signature = String(body.signature ?? user.signature ?? '').trim().slice(0, 200)
+  // 联系方式：支持数组（序列化为 JSON 列表）或纯文本
+  let contact = ''
+  const rawContact = body.contact ?? user.contact ?? ''
+  if (Array.isArray(rawContact)) {
+    contact = JSON.stringify(rawContact).slice(0, 1000)
+  } else {
+    contact = String(rawContact).trim().slice(0, 1000)
+  }
+
+  let username = user.username
+  if (body.username !== undefined && String(body.username).trim() !== user.username) {
+    username = String(body.username).trim().toLowerCase()
+    if (!/^[a-z0-9_]{3,20}$/.test(username)) {
+      return jsonError('用户名需为 3-20 位字母、数字或下划线')
+    }
+    const dup = await c.env.DB.prepare(
+      `SELECT 1 FROM users WHERE username = ? AND id != ?`,
+    )
+      .bind(username, user.id)
+      .first()
+    if (dup) return jsonError('该用户名已被其他账号使用')
+  }
+
+  await c.env.DB.prepare(
+    `UPDATE users SET nickname = ?, username = ?, avatar = ?, signature = ?, contact = ? WHERE id = ?`,
+  )
+    .bind(nickname, username, avatar, signature, contact, user.id)
+    .run()
+  return c.json({
+    ok: true,
+    message: '账号信息已更新',
+    user: { ...user, nickname, username, avatar, signature, contact },
+  })
+})
+
+// ─────────────────────────── 评论区 ───────────────────────────
+
+/** 评论列表（公开，已发布文章） */
+app.get('/api/articles/:id/comments', async (c) => {
+  const id = Number(c.req.param('id'))
+  if (!Number.isInteger(id) || id <= 0) return jsonError('文章不存在', 404)
+  const { results } = await c.env.DB.prepare(
+    `SELECT c.id, c.content, c.created_at,
+            u.username, u.nickname, u.avatar
+     FROM comments c JOIN users u ON u.id = c.user_id
+     WHERE c.article_id = ? ORDER BY c.created_at ASC`,
+  )
+    .bind(id)
+    .all<any>()
+  return c.json({ items: results })
+})
+
+/** 发表评论（登录用户） */
+app.post('/api/articles/:id/comments', requireUser, async (c: Context<AppEnv>) => {
+  const user = c.get('user') as SessionUser
+  const id = Number(c.req.param('id'))
+  if (!Number.isInteger(id) || id <= 0) return jsonError('文章不存在', 404)
+
+  const article = await c.env.DB.prepare(
+    `SELECT id, author_id FROM articles WHERE id = ? AND status = 'published'`,
+  )
+    .bind(id)
+    .first<any>()
+  if (!article) return jsonError('文章不存在', 404)
+
+  const body = await c.req.json().catch(() => null)
+  const content = String(body?.content ?? '').trim()
+  if (!content) return jsonError('评论内容不能为空')
+  if (content.length > 500) return jsonError('评论不能超过 500 字')
+
+  const result = await c.env.DB.prepare(
+    `INSERT INTO comments (article_id, user_id, content) VALUES (?, ?, ?)`,
+  )
+    .bind(id, user.id, content)
+    .run()
+
+  // 通知文章作者（作者评论自己的文章不通知）
+  if (article.author_id !== user.id) {
+    await c.env.DB.prepare(
+      `INSERT INTO notifications (user_id, type, actor_id, article_id, content)
+       VALUES (?, 'comment', ?, ?, ?)`,
+    )
+      .bind(article.author_id, user.id, id, content.slice(0, 120))
+      .run()
+  }
+
+  return c.json({ ok: true, id: result.meta.last_row_id }, 201)
+})
+
+/** 删除评论（管理员、文章作者、评论作者可删） */
+app.delete('/api/comments/:id', requireUser, async (c: Context<AppEnv>) => {
+  const user = c.get('user') as SessionUser
+  const id = Number(c.req.param('id'))
+  if (!Number.isInteger(id) || id <= 0) return jsonError('评论不存在', 404)
+
+  const comment = await c.env.DB.prepare(
+    `SELECT c.id, c.user_id, a.author_id
+     FROM comments c JOIN articles a ON a.id = c.article_id
+     WHERE c.id = ?`,
+  )
+    .bind(id)
+    .first<any>()
+  if (!comment) return jsonError('评论不存在', 404)
+
+  const canDelete =
+    user.role === 'admin' || comment.user_id === user.id || comment.author_id === user.id
+  if (!canDelete) return jsonError('没有权限', 403)
+
+  await c.env.DB.prepare(`DELETE FROM comments WHERE id = ?`).bind(id).run()
+  return c.json({ ok: true })
+})
+
+// ─────────────────────────── 消息通知 ───────────────────────────
+
+/** 未读消息数（登录） */
+app.get('/api/notifications/unread-count', requireUser, async (c: Context<AppEnv>) => {
+  const user = c.get('user') as SessionUser
+  const row = await c.env.DB.prepare(
+    `SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL`,
+  )
+    .bind(user.id)
+    .first<{ n: number }>()
+  return c.json({ count: row?.n ?? 0 })
+})
+
+/** 消息列表（登录，进入时惰性清理昨天及以前的已读消息） */
+app.get('/api/notifications', requireUser, async (c: Context<AppEnv>) => {
+  const user = c.get('user') as SessionUser
+
+  // 本地零点自动清理已读消息（过了 0 点后首次访问生效）
+  const now = new Date()
+  const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString()
+  await c.env.DB.prepare(
+    `DELETE FROM notifications WHERE user_id = ? AND read_at IS NOT NULL AND created_at < ?`,
+  )
+    .bind(user.id, midnight)
+    .run()
+
+  const { results } = await c.env.DB.prepare(
+    `SELECT n.id, n.type, n.content, n.read_at, n.created_at,
+            n.article_id, a.title AS article_title,
+            u.nickname AS actor_name, u.avatar AS actor_avatar
+     FROM notifications n
+     LEFT JOIN articles a ON a.id = n.article_id
+     LEFT JOIN users u ON u.id = n.actor_id
+     WHERE n.user_id = ?
+     ORDER BY n.created_at DESC LIMIT 100`,
+  )
+    .bind(user.id)
+    .all<any>()
+  return c.json({ items: results })
+})
+
+/** 全部标记已读（登录） */
+app.post('/api/notifications/read-all', requireUser, async (c: Context<AppEnv>) => {
+  const user = c.get('user') as SessionUser
+  await c.env.DB.prepare(
+    `UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL`,
+  )
+    .bind(nowIso(), user.id)
+    .run()
+  return c.json({ ok: true })
+})
+
+// ─────────────────────────── 定时清理任务（每天 0 点） ───────────────────────────
+
+/** 自动清理垃圾数据：只删纯垃圾，不动用户资产（草稿、图片等） */
+async function cleanup(env: Env) {
+  const now = new Date()
+  // 本地时区当天 0 点
+  const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString()
+  // 30 天前
+  const thirtyDaysAgo = new Date(Date.now() - 30 * 86_400_000).toISOString()
+
+  // 1. 过期会话
+  await env.DB.prepare(`DELETE FROM sessions WHERE expires_at < ?`).bind(now.toISOString()).run()
+  // 2. 超过 30 天的被拒绝申请
+  await env.DB.prepare(
+    `DELETE FROM applications WHERE status = 'rejected' AND created_at < ?`,
+  )
+    .bind(thirtyDaysAgo)
+    .run()
+  // 3. 昨天及以前的已读通知
+  await env.DB.prepare(
+    `DELETE FROM notifications WHERE read_at IS NOT NULL AND created_at < ?`,
+  )
+    .bind(midnight)
+    .run()
+}
+
+/** 手动触发清理（密钥保护：X-Cron-Secret 头，本地测试与生产手动触发用） */
+app.post('/api/cron/cleanup', async (c) => {
+  const secret = c.req.header('X-Cron-Secret') ?? ''
+  if (!c.env.CRON_SECRET || secret !== c.env.CRON_SECRET) {
+    return jsonError('未授权', 403)
+  }
+  await cleanup(c.env)
+  return c.json({ ok: true, message: '清理完成' })
+})
+
+app.notFound((c) => jsonError('接口不存在', 404))
+
+export default {
+  fetch: app.fetch,
+  scheduled: async (controller: ScheduledController, env: Env) => {
+    await cleanup(env)
+  },
+}

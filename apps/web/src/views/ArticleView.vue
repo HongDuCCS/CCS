@@ -1,0 +1,1301 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { api } from '@/api'
+import { renderMarkdown } from '@/markdown'
+import type { Article } from '@/types'
+import { CATEGORY_LABELS } from '@/types'
+import { useAuthStore } from '@/stores/auth'
+import Icon from '@/components/Icon.vue'
+
+const route = useRoute()
+const auth = useAuthStore()
+const router = useRouter()
+const article = ref<Article | null>(null)
+const loading = ref(true)
+const error = ref('')
+const contentRef = ref<HTMLElement | null>(null)
+
+// ── 评论区 ──
+interface CommentItem {
+  id: number
+  content: string
+  created_at: string
+  username: string
+  nickname: string
+  avatar: string
+}
+const comments = ref<CommentItem[]>([])
+const commentText = ref('')
+const commenting = ref(false)
+const commentError = ref('')
+const commentsModal = ref(false)
+
+function openComments() {
+  commentsModal.value = true
+  commentError.value = ''
+}
+
+function onCommentsKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && commentsModal.value && !deleteModal.value && !lightbox.value) {
+    commentsModal.value = false
+  }
+}
+
+async function loadComments() {
+  try {
+    const data = await api.get<{ items: CommentItem[] }>(
+      `/api/articles/${route.params.id}/comments`,
+    )
+    comments.value = data.items
+  } catch {
+    comments.value = []
+  }
+}
+
+async function postComment() {
+  commentError.value = ''
+  const content = commentText.value.trim()
+  if (!content) {
+    commentError.value = '评论内容不能为空'
+    return
+  }
+  if (content.length > 500) {
+    commentError.value = '评论不能超过 500 字'
+    return
+  }
+  commenting.value = true
+  try {
+    await api.post(`/api/articles/${route.params.id}/comments`, { content })
+    commentText.value = ''
+    await loadComments()
+  } catch (e) {
+    commentError.value = (e as Error).message
+  } finally {
+    commenting.value = false
+  }
+}
+
+function canDeleteComment(c: CommentItem) {
+  if (!auth.isLoggedIn) return false
+  // 管理员、评论作者、文章作者可删
+  if (auth.isAdmin) return true
+  if (auth.user?.username === c.username) return true
+  return auth.user?.username === article.value?.author_username
+}
+
+async function removeComment(c: CommentItem) {
+  if (!confirm(`确定删除「${c.nickname}」的这条评论吗？`)) return
+  try {
+    await api.delete(`/api/comments/${c.id}`)
+    await loadComments()
+  } catch (e) {
+    commentError.value = (e as Error).message
+  }
+}
+
+// ── 删除文章（大确认窗口） ──
+const deleteModal = ref(false)
+const deleting = ref(false)
+const deleteError = ref('')
+
+async function doDelete() {
+  if (!article.value) return
+  deleting.value = true
+  deleteError.value = ''
+  try {
+    await api.delete(`/api/articles/${article.value.id}`)
+    deleteModal.value = false
+    router.push('/articles')
+  } catch (e) {
+    deleteError.value = (e as Error).message
+  } finally {
+    deleting.value = false
+  }
+}
+
+const contentHtml = computed(() => (article.value ? renderMarkdown(article.value.content) : ''))
+
+// 修改文章：作者本人或管理员可见
+const canEdit = computed(
+  () =>
+    !!article.value &&
+    auth.isLoggedIn &&
+    (auth.isAdmin || auth.user?.username === article.value.author_username),
+)
+
+// ── 图片灯箱 ──
+const lightbox = ref<{ imgs: string[]; index: number } | null>(null)
+const zoom = ref(1)
+const dragPos = ref({ x: 0, y: 0 })
+const dragging = ref(false)
+let dragStart = { x: 0, y: 0, ox: 0, oy: 0 }
+
+function resetView() {
+  zoom.value = 1
+  dragPos.value = { x: 0, y: 0 }
+}
+
+function onPointerDown(e: PointerEvent) {
+  if (zoom.value <= 1) return
+  dragging.value = true
+  dragStart = { x: e.clientX, y: e.clientY, ox: dragPos.value.x, oy: dragPos.value.y }
+  ;(e.target as HTMLElement).setPointerCapture(e.pointerId)
+}
+
+function onPointerMove(e: PointerEvent) {
+  if (!dragging.value) return
+  dragPos.value = {
+    x: dragStart.ox + (e.clientX - dragStart.x),
+    y: dragStart.oy + (e.clientY - dragStart.y),
+  }
+}
+
+function onPointerUp() {
+  dragging.value = false
+}
+
+function collectImgs(): string[] {
+  const el = contentRef.value
+  if (!el) return []
+  return Array.from(el.querySelectorAll('img')).map((i) => (i as HTMLImageElement).src)
+}
+
+function openLb(imgs: string[], index: number) {
+  lightbox.value = { imgs, index }
+  resetView()
+}
+
+function onContentClick(e: MouseEvent) {
+  const target = e.target as HTMLElement
+  if (target.tagName === 'IMG') {
+    const src = (target as HTMLImageElement).src
+    const imgs = collectImgs()
+    const index = imgs.indexOf(src)
+    openLb(imgs, index >= 0 ? index : 0)
+  }
+}
+
+function closeLb() {
+  lightbox.value = null
+}
+
+function prevLb() {
+  if (!lightbox.value) return
+  resetView()
+  lightbox.value.index =
+    (lightbox.value.index - 1 + lightbox.value.imgs.length) % lightbox.value.imgs.length
+}
+
+function nextLb() {
+  if (!lightbox.value) return
+  resetView()
+  lightbox.value.index = (lightbox.value.index + 1) % lightbox.value.imgs.length
+}
+
+function zoomBy(delta: number) {
+  zoom.value = Math.min(3, Math.max(0.5, Math.round((zoom.value + delta) * 100) / 100))
+}
+
+function onWheel(e: WheelEvent) {
+  e.preventDefault()
+  zoomBy(e.deltaY < 0 ? 0.15 : -0.15)
+}
+
+const currentLbSrc = computed(() =>
+  lightbox.value ? lightbox.value.imgs[lightbox.value.index] : '',
+)
+
+function onKeydown(e: KeyboardEvent) {
+  // 优先关闭评论弹窗
+  if (e.key === 'Escape' && commentsModal.value) {
+    commentsModal.value = false
+    return
+  }
+  if (!lightbox.value) return
+  if (e.key === 'Escape') closeLb()
+  else if (e.key === 'ArrowLeft') prevLb()
+  else if (e.key === 'ArrowRight') nextLb()
+}
+
+onMounted(async () => {
+  window.addEventListener('keydown', onKeydown)
+  try {
+    const data = await api.get<{ article: Article }>(`/api/articles/${route.params.id}`)
+    article.value = data.article
+    await loadComments()
+  } catch (e) {
+    error.value = (e as Error).message
+  } finally {
+    loading.value = false
+  }
+})
+
+onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+
+function fmtDate(iso: string | null) {
+  if (!iso) return ''
+  return new Date(iso).toLocaleString('zh-CN', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
+function fmtTime(iso: string) {
+  const diff = Date.now() - new Date(iso).getTime()
+  if (diff < 60_000) return '刚刚'
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟前`
+  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`
+  if (diff < 7 * 86_400_000) return `${Math.floor(diff / 86_400_000)} 天前`
+  return new Date(iso).toLocaleDateString('zh-CN', { year: 'numeric', month: 'short', day: 'numeric' })
+}
+</script>
+
+<template>
+  <div class="container wide">
+    <div v-if="loading" class="loading"><span class="spinner"></span></div>
+    <div v-else-if="error" class="alert alert-error">{{ error }}</div>
+
+    <div v-else-if="article" class="article-layout">
+      <!-- 左 1/3：作者信息 + 文章概括 -->
+      <aside class="side">
+        <div class="card author-card">
+          <router-link :to="`/user/${article.author_username}`" class="author-head">
+            <img
+              v-if="article.author_avatar"
+              :src="article.author_avatar"
+              class="author-avatar"
+              alt=""
+              loading="lazy"
+              decoding="async"
+            />
+            <span v-else class="author-avatar author-avatar-fallback">
+              {{ article.author_name.slice(0, 1) }}
+            </span>
+            <div class="author-head-info">
+              <div class="author-name">
+                {{ article.author_name }}
+                <span class="badge" :class="article.author_role === 'admin' ? 'badge-blue' : 'badge-gray'">
+                  {{ article.author_role === 'admin' ? '管理员' : '成员' }}
+                </span>
+              </div>
+              <div class="author-username mono">@{{ article.author_username }}</div>
+            </div>
+          </router-link>
+
+          <p v-if="article.author_signature" class="author-signature">
+            {{ article.author_signature }}
+          </p>
+          <p v-if="article.author_created_at" class="muted" style="font-size: 12px">
+            加入于 {{ fmtDate(article.author_created_at) }}
+          </p>
+
+          <router-link :to="`/user/${article.author_username}`" class="view-profile">
+            查看个人主页
+            <Icon name="arrowRight" :size="13" />
+          </router-link>
+        </div>
+
+        <div class="card info-card">
+          <h2 class="info-title">文章概括</h2>
+          <img
+            v-if="article.cover"
+            :src="article.cover"
+            class="info-cover"
+            alt="封面"
+            loading="lazy"
+            decoding="async"
+            @click="openLb([article.cover], 0)"
+          />
+          <div class="info-row">
+            <span class="info-label">分类</span>
+            <span class="badge badge-blue">{{ CATEGORY_LABELS[article.category] ?? article.category }}</span>
+          </div>
+          <div class="info-row">
+            <span class="info-label">发布于</span>
+            <span class="muted">{{ fmtDate(article.published_at ?? article.created_at) }}</span>
+          </div>
+          <p v-if="article.summary" class="info-summary">{{ article.summary }}</p>
+        </div>
+
+        <!-- 无标题卡片：评论入口 + 文章操作 -->
+        <div class="card side-card">
+          <button class="comments-entry" type="button" @click="commentsModal = true">
+            <span class="comments-entry-icon"><Icon name="clipboard" :size="16" /></span>
+            <span>查看评论</span>
+            <span class="comments-count">{{ comments.length }}</span>
+          </button>
+
+          <div v-if="canEdit" class="article-actions">
+            <router-link
+              :to="`/articles/${article.id}/edit`"
+              class="btn btn-primary action-btn"
+            >
+              <Icon name="edit" :size="14" />
+              修改文章
+            </router-link>
+            <button class="btn btn-danger action-btn" type="button" @click="deleteModal = true">
+              <Icon name="x" :size="14" />
+              删除文章
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- 右 2/3：正文 -->
+      <main class="main">
+        <h1 class="title">{{ article.title }}</h1>
+        <div
+          ref="contentRef"
+          class="content md-body"
+          v-html="contentHtml"
+          @click="onContentClick"
+        ></div>
+        <div class="foot muted">
+          <router-link to="/">← 返回首页</router-link>
+        </div>
+      </main>
+    </div>
+
+    <!-- 图片灯箱 -->
+    <teleport to="body">
+      <transition name="modal">
+        <div v-if="lightbox" class="lb-mask" @click.self="closeLb" @wheel="onWheel">
+        <button class="lb-btn lb-close" type="button" title="关闭（Esc）" @click="closeLb">
+          <Icon name="x" :size="20" />
+        </button>
+        <button
+          v-if="lightbox.imgs.length > 1"
+          class="lb-btn lb-prev"
+          type="button"
+          title="上一张（←）"
+          @click="prevLb"
+        >
+          <Icon name="chevronLeft" :size="26" />
+        </button>
+        <img
+          :src="currentLbSrc"
+          class="lb-img"
+          :class="{ 'lb-dragging': dragging }"
+          alt="预览"
+          draggable="false"
+          :style="{
+            transform: `scale(${zoom}) translate(${dragPos.x}px, ${dragPos.y}px)`,
+            cursor: zoom > 1 ? (dragging ? 'grabbing' : 'grab') : 'zoom-in',
+          }"
+          @pointerdown="onPointerDown"
+          @pointermove="onPointerMove"
+          @pointerup="onPointerUp"
+          @pointercancel="onPointerUp"
+        />
+        <button
+          v-if="lightbox.imgs.length > 1"
+          class="lb-btn lb-next"
+          type="button"
+          title="下一张（→）"
+          @click="nextLb"
+        >
+          <Icon name="chevronRight" :size="26" />
+        </button>
+
+        <!-- 缩放条 -->
+        <div class="lb-zoombar">
+          <span class="lb-counter">
+            {{ lightbox.index + 1 }} / {{ lightbox.imgs.length }}
+          </span>
+          <div class="lb-zoom-controls">
+            <button class="lb-zoom-btn" type="button" title="缩小" @click="zoomBy(-0.25)">
+              <Icon name="minus" :size="16" />
+            </button>
+            <span class="lb-zoom-value">{{ Math.round(zoom * 100) }}%</span>
+            <button class="lb-zoom-btn" type="button" title="放大" @click="zoomBy(0.25)">
+              <Icon name="plus" :size="16" />
+            </button>
+            <button class="lb-zoom-btn" type="button" title="适应窗口（1:1）" @click="zoom = 1">
+              <Icon name="maximize" :size="15" />
+            </button>
+          </div>
+          <a
+            class="lb-btn lb-download"
+            :href="currentLbSrc"
+            download
+            target="_blank"
+            rel="noopener"
+          >
+            <Icon name="download" :size="17" />
+            下载
+          </a>
+        </div>
+      </div>
+      </transition>
+    </teleport>
+    <!-- 评论区弹窗 -->
+    <teleport to="body">
+      <transition name="modal">
+        <div v-if="commentsModal" class="cm-mask" @click.self="commentsModal = false">
+          <div class="cm-modal">
+            <div class="cm-head">
+              <h3>
+                评论
+                <span class="comments-count">{{ comments.length }}</span>
+              </h3>
+              <button class="cm-close" type="button" title="关闭（Esc）" @click="commentsModal = false">
+                <Icon name="x" :size="18" />
+              </button>
+            </div>
+
+            <div v-if="commentError" class="alert alert-error" style="margin: 0 22px 10px; padding: 8px 12px; font-size: 13px">
+              {{ commentError }}
+            </div>
+
+            <div class="cm-body">
+              <div v-if="!comments.length" class="muted" style="font-size: 13.5px; text-align: center; padding: 40px 0">
+                还没有评论，来抢沙发～
+              </div>
+              <TransitionGroup v-else name="comment" tag="ul" class="comment-list">
+                <li v-for="c in comments" :key="c.id" class="comment-item">
+                  <router-link :to="`/user/${c.username}`" class="comment-avatar-link">
+                    <img v-if="c.avatar" :src="c.avatar" class="comment-avatar" alt="" loading="lazy" decoding="async" />
+                    <span v-else class="comment-avatar comment-avatar-fallback">{{ c.nickname.slice(0, 1) }}</span>
+                  </router-link>
+                  <div class="comment-body">
+                    <div class="comment-head">
+                      <router-link :to="`/user/${c.username}`" class="comment-nick">{{ c.nickname }}</router-link>
+                      <span class="muted">{{ fmtTime(c.created_at) }}</span>
+                      <button
+                        v-if="canDeleteComment(c)"
+                        class="comment-del"
+                        type="button"
+                        title="删除评论"
+                        @click="removeComment(c)"
+                      >
+                        <Icon name="x" :size="12" />
+                      </button>
+                    </div>
+                    <p class="comment-content">{{ c.content }}</p>
+                  </div>
+                </li>
+              </TransitionGroup>
+            </div>
+
+            <div class="cm-foot">
+              <template v-if="auth.isLoggedIn">
+                <textarea
+                  v-model="commentText"
+                  class="textarea"
+                  style="min-height: 64px; font-size: 13.5px"
+                  placeholder="友善发言，理性讨论…"
+                  maxlength="500"
+                  @keydown.ctrl.enter="postComment"
+                />
+                <div class="cm-submit-row">
+                  <span class="muted" style="font-size: 12px">Ctrl+Enter 快捷发表</span>
+                  <button class="btn btn-sm btn-primary" :disabled="commenting" @click="postComment">
+                    {{ commenting ? '发表中…' : '发表评论' }}
+                  </button>
+                </div>
+              </template>
+              <div v-else class="muted" style="font-size: 13.5px; text-align: center; padding: 14px 0">
+                <router-link to="/login">登录</router-link> 后参与评论
+              </div>
+            </div>
+          </div>
+        </div>
+      </transition>
+    </teleport>
+
+    <!-- 删除文章确认窗口 -->
+    <teleport to="body">
+      <transition name="modal">
+        <div v-if="deleteModal" class="del-mask" @click.self="deleteModal = false">
+        <div class="del-modal">
+          <div class="del-icon"><Icon name="x" :size="30" /></div>
+          <h3 class="del-title">确定删除这篇文章吗？</h3>
+          <p class="del-article">《{{ article?.title }}》</p>
+          <div v-if="deleteError" class="alert alert-error">{{ deleteError }}</div>
+          <p class="del-warn">
+            删除后文章内容及其全部评论将<strong>永久删除，无法恢复</strong>。<br />
+            请确认是否继续操作。
+          </p>
+          <div class="del-actions">
+            <button class="btn btn-danger" :disabled="deleting" @click="doDelete">
+              {{ deleting ? '删除中…' : '确认删除' }}
+            </button>
+            <button class="btn" :disabled="deleting" @click="deleteModal = false">取消</button>
+          </div>
+        </div>
+      </div>
+      </transition>
+    </teleport>
+  </div>
+</template>
+
+<style scoped>
+.wide {
+  max-width: 1060px;
+}
+
+.article-layout {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 22px;
+  align-items: start;
+}
+
+@media (max-width: 860px) {
+  .article-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ── 左侧栏 ── */
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  position: sticky;
+  top: 66px;
+}
+
+@media (max-width: 860px) {
+  .side {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .side .card {
+    flex: 1;
+    min-width: 240px;
+  }
+}
+
+.author-card {
+  padding: 20px;
+}
+
+.author-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--text);
+  text-decoration: none;
+  margin-bottom: 12px;
+}
+
+.author-head:hover {
+  text-decoration: none;
+}
+
+.author-head:hover .author-name {
+  color: var(--brand);
+}
+
+.author-avatar {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid var(--card);
+  box-shadow: 0 0 0 1px var(--border), 0 6px 16px rgba(0, 0, 0, 0.1);
+  flex-shrink: 0;
+}
+
+.author-avatar-fallback {
+  background: var(--brand);
+  color: var(--btn-text);
+  font-weight: 700;
+  font-size: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.author-head-info {
+  min-width: 0;
+}
+
+.author-name {
+  font-weight: 700;
+  font-size: 15.5px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  transition: color 0.15s;
+}
+
+.author-username {
+  font-size: 12.5px;
+  color: var(--text-3);
+  margin-top: 2px;
+}
+
+.author-signature {
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.7;
+  margin-bottom: 10px;
+}
+
+.view-profile {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--brand);
+}
+
+.view-profile:hover {
+  text-decoration: none;
+  opacity: 0.85;
+}
+
+.info-card {
+  padding: 20px;
+}
+
+.info-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  margin-bottom: 12px;
+  letter-spacing: 0.5px;
+}
+
+.info-cover {
+  width: 100%;
+  max-height: 200px;
+  object-fit: cover;
+  border-radius: 10px;
+  margin-bottom: 14px;
+  cursor: zoom-in;
+  border: 1px solid var(--border);
+  transition: opacity 0.15s;
+}
+
+.info-cover:hover {
+  opacity: 0.9;
+}
+
+.info-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+
+.info-label {
+  color: var(--text-3);
+  flex-shrink: 0;
+}
+
+.info-summary {
+  color: var(--text-2);
+  font-size: 13.5px;
+  line-height: 1.8;
+  border-left: 3px solid var(--brand);
+  background: var(--bg-soft);
+  padding: 10px 14px;
+  border-radius: 0 8px 8px 0;
+  margin: 12px 0;
+}
+
+.edit-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+/* ── 无标题操作/评论卡片 ── */
+.side-card {
+  padding: 18px 20px;
+}
+
+.article-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.action-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+/* 评论入口按钮 */
+.comments-entry {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  background: var(--bg-soft);
+  border-radius: 10px;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.comments-entry:hover {
+  border-color: var(--brand);
+  background: var(--brand-light);
+  color: var(--brand);
+}
+
+.comments-entry-icon {
+  display: inline-flex;
+  color: var(--brand);
+}
+
+.comments-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  padding: 0 7px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--brand-light);
+  color: var(--brand);
+  font-size: 12px;
+  font-weight: 700;
+  margin-left: auto;
+}
+
+/* ── 评论区弹窗 ── */
+.cm-mask {
+  position: fixed;
+  inset: 0;
+  background: rgba(10, 16, 30, 0.55);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 300;
+  padding: 20px;
+}
+
+.cm-modal {
+  width: 100%;
+  max-width: 560px;
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.3);
+  overflow: hidden;
+}
+
+.cm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 22px;
+}
+
+.cm-head h3 {
+  font-size: 16px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cm-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: none;
+  background: none;
+  color: var(--text-3);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.cm-close:hover {
+  background: var(--bg-soft);
+  color: var(--text);
+}
+
+.cm-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 22px 14px;
+  min-height: 120px;
+}
+
+.cm-foot {
+  border-top: 1px solid var(--border);
+  padding: 14px 22px 18px;
+  background: var(--bg-soft);
+}
+
+.cm-submit-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+/* ── 弹窗过渡动画 ── */
+.modal-enter-active,
+.modal-leave-active {
+  transition: opacity 0.22s ease;
+}
+
+.modal-enter-active .cm-modal,
+.modal-leave-active .cm-modal,
+.modal-enter-active .del-modal,
+.modal-leave-active .del-modal,
+.modal-enter-active .lb-img,
+.modal-leave-active .lb-img {
+  transition: transform 0.22s ease, opacity 0.22s ease;
+}
+
+.modal-enter-from,
+.modal-leave-to {
+  opacity: 0;
+}
+
+.modal-enter-from .cm-modal,
+.modal-enter-from .del-modal {
+  transform: translateY(14px) scale(0.96);
+  opacity: 0;
+}
+
+.modal-leave-to .cm-modal,
+.modal-leave-to .del-modal {
+  transform: translateY(8px) scale(0.97);
+  opacity: 0;
+}
+
+.modal-enter-from .lb-img {
+  transform: scale(0.92);
+  opacity: 0;
+}
+
+.modal-leave-to .lb-img {
+  transform: scale(0.95);
+  opacity: 0;
+}
+
+/* ── 评论列表项动画 ── */
+.comment-enter-active {
+  transition: opacity 0.3s ease, transform 0.3s ease;
+}
+
+.comment-enter-from {
+  opacity: 0;
+  transform: translateY(-8px) scale(0.98);
+}
+
+.comment-leave-active {
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.comment-leave-to {
+  opacity: 0;
+  transform: translateX(8px);
+}
+
+.comment-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-bottom: 4px;
+}
+
+.comment-item {
+  display: flex;
+  gap: 10px;
+}
+
+.comment-avatar-link {
+  flex-shrink: 0;
+  line-height: 0;
+}
+
+.comment-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid var(--border);
+}
+
+.comment-avatar-fallback {
+  background: var(--brand);
+  color: var(--btn-text);
+  font-weight: 700;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.comment-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.comment-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.comment-nick {
+  font-weight: 600;
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+.comment-nick:hover {
+  color: var(--brand);
+  text-decoration: none;
+}
+
+.comment-del {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: none;
+  background: none;
+  color: var(--text-3);
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.comment-del:hover {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.comment-content {
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: var(--text);
+  word-break: break-word;
+  margin-top: 3px;
+}
+
+/* ── 删除确认大窗口 ── */
+.del-mask {
+  position: fixed;
+  inset: 0;
+  background: rgba(10, 16, 30, 0.6);
+  backdrop-filter: blur(10px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 300;
+  padding: 20px;
+}
+
+.del-modal {
+  width: 100%;
+  max-width: 520px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.35);
+  padding: 34px 36px;
+  text-align: center;
+}
+
+.del-icon {
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 16px;
+  border-radius: 50%;
+  background: var(--danger-bg);
+  color: var(--danger);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.del-title {
+  font-size: 19px;
+  font-weight: 800;
+  margin-bottom: 8px;
+}
+
+.del-article {
+  font-size: 14.5px;
+  color: var(--text-2);
+  margin-bottom: 16px;
+  word-break: break-all;
+}
+
+.del-warn {
+  font-size: 13.5px;
+  color: var(--text-2);
+  line-height: 1.8;
+  background: var(--warning-bg);
+  border-radius: 10px;
+  padding: 12px 16px;
+  margin-bottom: 20px;
+}
+
+.del-warn strong {
+  color: var(--danger);
+}
+
+.del-actions {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+}
+
+.del-actions .btn {
+  min-width: 120px;
+}
+
+/* ── 右侧正文 ── */
+.main {
+  min-width: 0;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 34px 38px;
+}
+
+@media (max-width: 860px) {
+  .main {
+    padding: 22px 18px;
+  }
+}
+
+.title {
+  font-size: 27px;
+  font-weight: 800;
+  letter-spacing: -0.3px;
+  line-height: 1.4;
+  margin-bottom: 18px;
+}
+
+.cover {
+  width: 100%;
+  max-height: 380px;
+  object-fit: cover;
+  border-radius: 10px;
+  margin-bottom: 22px;
+}
+
+.content {
+  font-size: 15.5px;
+  line-height: 1.9;
+}
+
+/* 正文图片可点击（放大） */
+.content :deep(img) {
+  cursor: zoom-in;
+}
+
+.foot {
+  margin-top: 28px;
+  padding-top: 16px;
+}
+
+/* ── 图片灯箱 ── */
+.lb-mask {
+  position: fixed;
+  inset: 0;
+  background: rgba(5, 10, 22, 0.78);
+  backdrop-filter: blur(14px) saturate(1.2);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 300;
+}
+
+.lb-img {
+  max-width: min(90vw, 1200px);
+  max-height: 82vh;
+  border-radius: 10px;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.5);
+  object-fit: contain;
+  transition: transform 0.15s ease;
+  user-select: none;
+  touch-action: none;
+}
+
+.lb-img.lb-dragging {
+  transition: none;
+}
+
+.lb-btn {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(15, 25, 45, 0.75);
+  color: #e6edfb;
+  border-radius: 10px;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  transition: all 0.15s;
+  z-index: 1;
+}
+
+.lb-btn:hover {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+}
+
+.lb-close {
+  top: 18px;
+  right: 18px;
+  width: 40px;
+  height: 40px;
+}
+
+.lb-prev {
+  left: 18px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 46px;
+  height: 46px;
+}
+
+.lb-next {
+  right: 18px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 46px;
+  height: 46px;
+}
+
+.lb-download {
+  padding: 8px 14px;
+  text-decoration: none;
+  /* 缩放条内为常规流元素，不绝对定位 */
+  position: static;
+}
+
+.lb-download:hover {
+  text-decoration: none;
+}
+
+/* 底部缩放条（毛玻璃） */
+.lb-zoombar {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: rgba(10, 18, 34, 0.5);
+  backdrop-filter: blur(16px) saturate(1.6);
+  -webkit-backdrop-filter: blur(16px) saturate(1.6);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  padding: 7px 16px;
+  z-index: 2;
+  max-width: calc(100vw - 32px);
+  box-shadow: 0 10px 36px rgba(0, 0, 0, 0.4);
+}
+
+.lb-counter {
+  color: rgba(230, 237, 251, 0.85);
+  font-size: 12.5px;
+  letter-spacing: 1px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.lb-zoom-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.lb-zoom-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: #e6edfb;
+  border-radius: 50%;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.lb-zoom-btn:hover {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+}
+
+.lb-zoom-value {
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  min-width: 52px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 640px) {
+  .lb-zoombar {
+    bottom: 12px;
+    gap: 10px;
+    padding: 6px 12px;
+    flex-wrap: wrap;
+    justify-content: center;
+    border-radius: 16px;
+  }
+
+  .lb-prev {
+    left: 8px;
+  }
+
+  .lb-next {
+    right: 8px;
+  }
+
+  .lb-close {
+    top: 10px;
+    right: 10px;
+  }
+}
+</style>
