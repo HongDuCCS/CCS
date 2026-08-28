@@ -39,14 +39,6 @@ const ways = [
 
 <template>
   <div class="container narrow">
-    <!-- Hero -->
-    <section class="hero">
-      <span class="hero-badge">关于 CCS</span>
-      <h1 class="hero-title grad-text">洪都共创空间</h1>
-      <p class="hero-sub">HONGDU CO-CREATE SPACE</p>
-      <p class="hero-slogan">以技术会友，以共创致远</p>
-    </section>
-
     <!-- 我们是什么 -->
     <section class="card block">
       <h2 class="block-title"><Icon name="user" :size="18" /> 我们是什么</h2>

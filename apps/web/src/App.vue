@@ -162,7 +162,6 @@ onBeforeUnmount(() => {
       <div class="container navbar-inner">
         <nav class="nav">
           <router-link to="/" class="nav-link" exact-active-class="active">首页</router-link>
-          <router-link to="/about" class="nav-link" active-class="active">关于</router-link>
           <router-link
             v-for="(label, key) in CATEGORY_LABELS"
             :key="key"
@@ -172,6 +171,7 @@ onBeforeUnmount(() => {
           >
             {{ label }}
           </router-link>
+          <router-link to="/about" class="nav-link" active-class="active">关于</router-link>
         </nav>
 
         <div class="navbar-actions">
