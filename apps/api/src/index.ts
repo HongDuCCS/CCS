@@ -196,8 +196,8 @@ app.post('/api/upload', requireUser, async (c: Context<AppEnv>) => {
       .bind(key, data, file.type)
       .run()
   }
-  const origin = new URL(c.req.url).origin
-  return c.json({ ok: true, url: `${origin}/images/${key}` }, 201)
+  // 返回相对路径：图片跟随当前站点域名解析（线上 Pages / 本地 dev 均可用）
+  return c.json({ ok: true, url: `/images/${key}` }, 201)
 })
 
 /** 读取图片（公开，R2 优先，D1 兜底） */
