@@ -159,7 +159,7 @@ async function onPaste(e: ClipboardEvent) {
 .md-editor {
   border: 1px solid var(--border);
   border-radius: 10px;
-  overflow: hidden;
+  /* 注意：不能设 overflow: hidden，否则工具栏 sticky 失效 */
   background: var(--card);
 }
 
@@ -174,7 +174,7 @@ async function onPaste(e: ClipboardEvent) {
   position: sticky;
   top: 48px;
   z-index: 40;
-  border-radius: 10px 10px 0 0;
+  border-radius: 9px 9px 0 0;
   box-shadow: 0 2px 8px rgba(16, 32, 63, 0.06);
 }
 
@@ -238,6 +238,9 @@ async function onPaste(e: ClipboardEvent) {
 
 .md-body-wrap {
   display: flex;
+  /* 底部圆角裁剪（原由外层 overflow 负责，外层已移除以保证工具栏 sticky） */
+  border-radius: 0 0 9px 9px;
+  overflow: hidden;
 }
 
 .md-body-wrap.split .md-textarea,
