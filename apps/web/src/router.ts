@@ -5,6 +5,7 @@ const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/', name: 'home', component: () => import('@/views/HomeView.vue') },
+    { path: '/about', name: 'about', component: () => import('@/views/AboutView.vue') },
     { path: '/category/:key', name: 'category', component: () => import('@/views/CategoryView.vue') },
     { path: '/article/:id', name: 'article', component: () => import('@/views/ArticleView.vue') },
     { path: '/user/:username', name: 'user-profile', component: () => import('@/views/UserProfileView.vue') },

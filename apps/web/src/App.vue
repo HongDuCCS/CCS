@@ -162,6 +162,7 @@ onBeforeUnmount(() => {
       <div class="container navbar-inner">
         <nav class="nav">
           <router-link to="/" class="nav-link" exact-active-class="active">首页</router-link>
+          <router-link to="/about" class="nav-link" active-class="active">关于</router-link>
           <router-link
             v-for="(label, key) in CATEGORY_LABELS"
             :key="key"
@@ -256,6 +257,10 @@ onBeforeUnmount(() => {
           <router-link to="/" class="mobile-link" @click="menuOpen = false">
             <Icon name="home" :size="16" class="mobile-link-icon" />
             首页
+          </router-link>
+          <router-link to="/about" class="mobile-link" @click="menuOpen = false">
+            <Icon name="user" :size="16" class="mobile-link-icon" />
+            关于 CCS
           </router-link>
           <p class="mobile-group-title">动态分类</p>
           <router-link
