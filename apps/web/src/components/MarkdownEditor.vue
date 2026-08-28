@@ -170,12 +170,12 @@ async function onPaste(e: ClipboardEvent) {
   padding: 6px 8px;
   background: var(--bg-soft);
   flex-wrap: wrap;
-  /* 跟随视野：滚动时固定在导航栏下方 */
+  /* 跟随视野：滚动时贴顶固定 */
   position: sticky;
-  top: 48px;
-  z-index: 40;
+  top: 0;
+  z-index: 60;
   border-radius: 9px 9px 0 0;
-  box-shadow: 0 2px 8px rgba(16, 32, 63, 0.06);
+  box-shadow: 0 2px 8px rgba(16, 32, 63, 0.08);
 }
 
 .tool-btn {
