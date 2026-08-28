@@ -9,7 +9,7 @@
     "typecheck": "pnpm -r typecheck",
     "db:migrate:local": "pnpm --filter @ccs/api db:migrate:local",
     "db:migrate:remote": "pnpm --filter @ccs/api db:migrate:remote",
-    "deploy:api": "pnpm --filter @ccs/api deploy",
-    "deploy:web": "pnpm --filter @ccs/web deploy"
+    "deploy:api": "pnpm --filter @ccs/api run deploy",
+    "deploy:web": "pnpm --filter @ccs/web run deploy"
   }
 }
