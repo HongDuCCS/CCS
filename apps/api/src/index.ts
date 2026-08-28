@@ -227,7 +227,19 @@ app.get('/images/*', async (c) => {
     .bind(key)
     .first<any>()
   if (!row) return jsonError('图片不存在', 404)
-  return new Response(row.data as ArrayBuffer, {
+
+  // D1 返回的 BLOB 可能是 ArrayBuffer / Uint8Array / number[]，统一转回二进制
+  let data: ArrayBuffer
+  if (row.data instanceof ArrayBuffer) {
+    data = row.data
+  } else if (ArrayBuffer.isView(row.data)) {
+    data = (row.data as ArrayBufferView).buffer
+  } else if (Array.isArray(row.data)) {
+    data = new Uint8Array(row.data as number[]).buffer
+  } else {
+    return jsonError('图片数据异常', 500)
+  }
+  return new Response(data, {
     headers: {
       'Content-Type': row.type ?? 'image/png',
       'Cache-Control': 'public, max-age=31536000, immutable',
