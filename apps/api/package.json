@@ -7,8 +7,8 @@
     "dev": "wrangler dev --port 8787",
     "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit",
-    "db:migrate:local": "wrangler d1 execute ccs-db --local --yes --file=./migrations/0001_init.sql && wrangler d1 execute ccs-db --local --yes --file=./migrations/0002_invite_codes.sql && wrangler d1 execute ccs-db --local --yes --file=./migrations/0003_user_profile.sql && wrangler d1 execute ccs-db --local --yes --file=./migrations/0004_user_contact.sql && wrangler d1 execute ccs-db --local --yes --file=./migrations/0005_comments.sql && wrangler d1 execute ccs-db --local --yes --file=./migrations/0006_notifications.sql && wrangler d1 execute ccs-db --local --yes --file=./migrations/0007_images.sql",
-    "db:migrate:remote": "wrangler d1 execute ccs-db --remote --yes --file=./migrations/0001_init.sql && wrangler d1 execute ccs-db --remote --yes --file=./migrations/0002_invite_codes.sql && wrangler d1 execute ccs-db --remote --yes --file=./migrations/0003_user_profile.sql && wrangler d1 execute ccs-db --remote --yes --file=./migrations/0004_user_contact.sql && wrangler d1 execute ccs-db --remote --yes --file=./migrations/0005_comments.sql && wrangler d1 execute ccs-db --remote --yes --file=./migrations/0006_notifications.sql && wrangler d1 execute ccs-db --remote --yes --file=./migrations/0007_images.sql"
+    "db:migrate:local": "node scripts/migrate.mjs local",
+    "db:migrate:remote": "node scripts/migrate.mjs remote"
   },
   "dependencies": {
     "hono": "^4.6.14"
@@ -16,6 +16,6 @@
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20241218.0",
     "typescript": "^5.7.3",
-    "wrangler": "^3.99.0"
+    "wrangler": "^3.114.17"
   }
 }
