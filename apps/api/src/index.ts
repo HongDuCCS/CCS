@@ -14,7 +14,8 @@ import {
 
 export interface Env {
   DB: D1Database
-  IMAGES: R2Bucket
+  /** R2 可选：未配置（未激活）时图片存储自动降级到 D1 */
+  IMAGES?: R2Bucket
   ENVIRONMENT?: string
   /** 手动触发清理接口的密钥（可选） */
   CRON_SECRET?: string
@@ -177,22 +178,58 @@ app.post('/api/upload', requireUser, async (c: Context<AppEnv>) => {
     .slice(0, 8) || 'png'
   const key = `uploads/${new Date().getFullYear()}/${new Date().getMonth() + 1}/${randomHex(16)}.${ext}`
 
-  await c.env.IMAGES.put(key, await file.arrayBuffer(), {
-    httpMetadata: { contentType: file.type },
-  })
+  // 图片存储：优先 R2（需激活），失败或未配置时自动降级存 D1（免费 5GB，无需激活）
+  const data = await file.arrayBuffer()
+  let stored = false
+  if (c.env.IMAGES) {
+    try {
+      await c.env.IMAGES.put(key, data, {
+        httpMetadata: { contentType: file.type },
+      })
+      stored = true
+    } catch {
+      // R2 未激活或不可用，走 D1
+    }
+  }
+  if (!stored) {
+    await c.env.DB.prepare(`INSERT INTO images (key, data, type) VALUES (?, ?, ?)`)
+      .bind(key, data, file.type)
+      .run()
+  }
   const origin = new URL(c.req.url).origin
   return c.json({ ok: true, url: `${origin}/images/${key}` }, 201)
 })
 
-/** 读取图片（公开） */
+/** 读取图片（公开，R2 优先，D1 兜底） */
 app.get('/images/*', async (c) => {
   const key = c.req.path.replace(/^\/images\//, '')
   if (!key || key.includes('..')) return jsonError('图片不存在', 404)
-  const obj = await c.env.IMAGES.get(key)
-  if (!obj) return jsonError('图片不存在', 404)
-  return new Response(obj.body, {
+
+  let obj: R2ObjectBody | null = null
+  if (c.env.IMAGES) {
+    try {
+      obj = await c.env.IMAGES.get(key)
+    } catch {
+      obj = null
+    }
+  }
+  if (obj) {
+    return new Response(obj.body, {
+      headers: {
+        'Content-Type': obj.httpMetadata?.contentType ?? 'image/png',
+        'Cache-Control': 'public, max-age=31536000, immutable',
+      },
+    })
+  }
+
+  // D1 兜底
+  const row = await c.env.DB.prepare(`SELECT data, type FROM images WHERE key = ?`)
+    .bind(key)
+    .first<any>()
+  if (!row) return jsonError('图片不存在', 404)
+  return new Response(row.data as ArrayBuffer, {
     headers: {
-      'Content-Type': obj.httpMetadata?.contentType ?? 'image/png',
+      'Content-Type': row.type ?? 'image/png',
       'Cache-Control': 'public, max-age=31536000, immutable',
     },
   })

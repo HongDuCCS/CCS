@@ -11,12 +11,12 @@ binding = "DB"
 database_name = "ccs-db"
 database_id = "a3e835fb-8a7e-4374-81d4-031b9eadb05a" # TODO: 替换为 wrangler d1 create 生成的真实 ID
 
-# ── R2 图片存储 ─────────────────────────────────────────────
-# 部署前先执行：pnpm --filter @ccs/api exec wrangler r2 bucket create ccs-images
-# 本地 dev 会自动使用本地模拟，无需真实 bucket
-[[r2_buckets]]
-binding = "IMAGES"
-bucket_name = "ccs-images"
+# ── R2 图片存储（可选，默认关闭）─────────────────────────
+# R2 未激活时图片自动降级存 D1（免费 5GB），无需任何配置即可上传
+# 等 R2 激活并创建 bucket 后，取消下面三行的注释即可切换回 R2（代码无需改动）
+# [[r2_buckets]]
+# binding = "IMAGES"
+# bucket_name = "ccs-images"
 
 # ── 定时清理任务（每天 0 点）──────────────────────────────
 # 清理：过期会话、超 30 天的被拒申请、昨天及以前的已读通知
