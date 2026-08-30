@@ -11,13 +11,17 @@
     "deploy": "pnpm build && wrangler pages deploy dist --project-name ccs"
   },
   "dependencies": {
-    "markdown-it": "^14.1.0",
+    "@bytemd/plugin-gfm": "^1.22.0",
+    "@bytemd/plugin-highlight": "^1.22.0",
+    "@bytemd/plugin-math": "^1.22.0",
+    "bytemd": "^1.22.0",
+    "highlight.js": "^11.12.0",
+    "katex": "^0.18.4",
     "pinia": "^2.3.0",
     "vue": "^3.5.13",
     "vue-router": "^4.5.0"
   },
   "devDependencies": {
-    "@types/markdown-it": "^14.1.2",
     "@types/node": "^22.10.2",
     "@vitejs/plugin-vue": "^5.2.1",
     "@vue/tsconfig": "^0.7.0",

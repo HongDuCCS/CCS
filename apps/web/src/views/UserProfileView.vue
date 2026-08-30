@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '@/api'
 import type { PublicUser } from '@/types'
@@ -30,8 +30,12 @@ const error = ref('')
 
 const isSelf = ref(false)
 
-onMounted(async () => {
-  const username = String(route.params.username ?? '')
+async function loadProfile(username: string) {
+  loading.value = true
+  error.value = ''
+  profile.value = null
+  articles.value = []
+  contacts.value = []
   try {
     const data = await api.get<{ user: PublicUser; articles: any[] }>(
       `/api/users/${encodeURIComponent(username)}`,
@@ -45,6 +49,20 @@ onMounted(async () => {
   } finally {
     loading.value = false
   }
+}
+
+// 修复：在个人资料页用搜索框跳转到其他用户时，路由参数变化但组件复用不触发 onMounted，
+// 这里监听用户名变化重新加载
+watch(
+  () => route.params.username,
+  (username) => {
+    if (typeof username === 'string' && username) loadProfile(username)
+  },
+)
+
+onMounted(() => {
+  const username = String(route.params.username ?? '')
+  loadProfile(username)
 })
 
 function fmtDate(iso: string) {
