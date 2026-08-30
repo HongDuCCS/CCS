@@ -38,6 +38,9 @@ importers:
       bytemd:
         specifier: ^1.22.0
         version: 1.22.0
+      hast-util-sanitize:
+        specifier: ^4.1.0
+        version: 4.1.0
       highlight.js:
         specifier: ^11.12.0
         version: 11.12.0

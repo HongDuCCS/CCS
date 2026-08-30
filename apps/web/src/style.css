@@ -572,6 +572,20 @@ table.table {
   box-shadow: var(--shadow);
 }
 
+/* 视频嵌入（YouTube / Bilibili）响应式 */
+.md-body iframe,
+.bytemd-preview iframe {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 480px;
+  border: none;
+  border-radius: 10px;
+  margin: 0.9em 0;
+  box-shadow: var(--shadow);
+  background: #0d1117;
+}
+
 .md-body table {
   border-collapse: collapse;
   margin: 0.9em 0;

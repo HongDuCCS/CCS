@@ -5,6 +5,7 @@ import { Editor } from 'bytemd'
 import gfm from '@bytemd/plugin-gfm'
 import highlight from '@bytemd/plugin-highlight'
 import math from '@bytemd/plugin-math'
+import { extendSanitizeSchema } from '@/utils/sanitize'
 import 'bytemd/dist/index.css'
 import 'katex/dist/katex.min.css'
 
@@ -15,29 +16,7 @@ const el = ref<HTMLDivElement | null>(null)
 // bytemd 的 Editor 为 Svelte 组件，TS 类型不完整，运行时方法 $get/$set/$destroy 均可用
 let editor: any = null
 
-// 代码高亮常用语言子集（控制 highlight.js 体积）
-const highlightSubset = [
-  'js',
-  'ts',
-  'jsx',
-  'tsx',
-  'python',
-  'cpp',
-  'c',
-  'java',
-  'go',
-  'rust',
-  'bash',
-  'shell',
-  'json',
-  'html',
-  'css',
-  'sql',
-  'markdown',
-  'yaml',
-]
-
-const plugins = [gfm(), highlight({ subset: highlightSubset }), math()]
+const plugins = [gfm(), highlight(), math()]
 
 onMounted(() => {
   if (!el.value) return
@@ -52,6 +31,7 @@ onMounted(() => {
       value: props.modelValue,
       mode: 'auto', // 即时渲染（Typora 风格）
       plugins,
+      sanitize: extendSanitizeSchema,
       // 图片上传：本地上传（选择文件/拖拽/粘贴均走这里）
       uploadImages: async (files: File[]) => {
         const urls: string[] = []

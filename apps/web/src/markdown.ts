@@ -4,35 +4,15 @@ import { getProcessor } from 'bytemd'
 import gfm from '@bytemd/plugin-gfm'
 import highlight from '@bytemd/plugin-highlight'
 import math from '@bytemd/plugin-math'
-
-// 与编辑器一致的语言子集
-const highlightSubset = [
-  'js',
-  'ts',
-  'jsx',
-  'tsx',
-  'python',
-  'cpp',
-  'c',
-  'java',
-  'go',
-  'rust',
-  'bash',
-  'shell',
-  'json',
-  'html',
-  'css',
-  'sql',
-  'markdown',
-  'yaml',
-]
+import { extendSanitizeSchema } from './utils/sanitize'
 
 let processor: ReturnType<typeof getProcessor> | null = null
 
 function getProcessorInstance() {
   if (!processor) {
     processor = getProcessor({
-      plugins: [gfm(), highlight({ subset: highlightSubset }), math()],
+      plugins: [gfm(), highlight(), math()],
+      sanitize: extendSanitizeSchema,
     })
   }
   return processor

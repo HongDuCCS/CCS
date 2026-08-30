@@ -15,6 +15,7 @@
     "@bytemd/plugin-highlight": "^1.22.0",
     "@bytemd/plugin-math": "^1.22.0",
     "bytemd": "^1.22.0",
+    "hast-util-sanitize": "^4.1.0",
     "highlight.js": "^11.12.0",
     "katex": "^0.18.4",
     "pinia": "^2.3.0",
