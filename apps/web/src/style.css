@@ -923,3 +923,70 @@ html.dark .bytemd-status {
   border-color: var(--border);
   color: var(--text-2);
 }
+
+/* ── 编辑器全屏：盖过导航栏与页面元素 ── */
+.bytemd-fullscreen.bytemd {
+  z-index: 9999;
+}
+
+/* ── 编辑器右键菜单 ── */
+.md-ctx-menu {
+  position: fixed;
+  z-index: 10000;
+  min-width: 232px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow), 0 12px 32px rgba(0, 0, 0, 0.18);
+  padding: 10px;
+  user-select: none;
+  animation: ctx-pop 0.12s ease-out;
+}
+
+@keyframes ctx-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.md-ctx-label {
+  font-size: 11px;
+  color: var(--text-2);
+  margin: 2px 4px 6px;
+  letter-spacing: 1px;
+}
+
+.md-ctx-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+
+.md-ctx-item {
+  padding: 7px 8px;
+  border: none;
+  background: transparent;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background-color 0.15s, color 0.15s;
+}
+
+.md-ctx-item:hover {
+  background: var(--bg-soft);
+  color: var(--brand);
+}
+
+.md-ctx-sep {
+  height: 1px;
+  background: var(--border);
+  margin: 8px 4px;
+}
