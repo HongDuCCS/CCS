@@ -20,8 +20,9 @@ const props = defineProps<{ modelValue: string }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 
 const el = ref<HTMLDivElement | null>(null)
-// bytemd 的 Editor 为 Svelte 组件，TS 类型不完整，运行时方法 $get/$set/$destroy 均可用
+// bytemd 的 Editor 为 Svelte 组件，TS 类型不完整，运行时方法 $on/$set/$destroy 均可用（Svelte 3 无 $get）
 let editor: any = null
+let currentValue = props.modelValue
 // CodeMirror 实例（编辑器内核：右键插入、光标定位）
 let cm: any = null
 let rootEl: HTMLElement | null = null
@@ -213,8 +214,12 @@ onMounted(() => {
         }
         return urls
       },
-      onChange: (value: string) => emit('update:modelValue', value),
     },
+  })
+  // 订阅 bytemd 的 change 事件（1.22.0 通过 Svelte 事件派发，没有 onChange prop）
+  editor.$on('change', (e: any) => {
+    currentValue = e.detail.value
+    emit('update:modelValue', currentValue)
   })
   // 挂载后拿到预览容器（markdown-body 为预览块的直接父级）
   rootEl = el.value.querySelector('.bytemd') as HTMLElement | null
@@ -231,8 +236,9 @@ onMounted(() => {
 watch(
   () => props.modelValue,
   (value) => {
-    if (editor && value !== editor.$get()) {
+    if (editor && value !== currentValue) {
       editor.$set({ value })
+      currentValue = value
     }
   },
 )
