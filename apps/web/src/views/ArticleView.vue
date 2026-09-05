@@ -114,6 +114,45 @@ async function doDelete() {
   }
 }
 
+// ── 长按 1.2 秒删除（ease-out 缓动：由快到慢；松手快速回退） ──
+const HOLD_MS = 1200
+const holding = ref(false)
+const pressProgress = ref(0)
+let rafId: number | null = null
+let holdStart = 0
+
+function startHold() {
+  if (deleting.value) return
+  holdStart = performance.now()
+  holding.value = true
+  const tick = (now: number) => {
+    const elapsed = now - holdStart
+    const t = Math.min(1, elapsed / HOLD_MS)
+    // 四次 ease-out：起步更快、接近满格时放缓
+    pressProgress.value = (1 - Math.pow(1 - t, 4)) * 100
+    if (t >= 1) {
+      stopHold()
+      doDelete()
+      return
+    }
+    rafId = requestAnimationFrame(tick)
+  }
+  rafId = requestAnimationFrame(tick)
+}
+
+function stopHold() {
+  holding.value = false
+  pressProgress.value = 0
+  if (rafId !== null) {
+    cancelAnimationFrame(rafId)
+    rafId = null
+  }
+}
+
+onBeforeUnmount(() => {
+  if (rafId !== null) cancelAnimationFrame(rafId)
+})
+
 const contentHtml = computed(() => (article.value ? renderMarkdown(article.value.content) : ''))
 
 // 修改文章：作者本人或管理员可见
@@ -521,8 +560,18 @@ function fmtTime(iso: string) {
             请确认是否继续操作。
           </p>
           <div class="del-actions">
-            <button class="btn btn-danger" :disabled="deleting" @click="doDelete">
-              {{ deleting ? '删除中…' : '确认删除' }}
+            <button
+              class="btn btn-danger btn-hold"
+              :class="{ 'is-holding': holding }"
+              :disabled="deleting"
+              @pointerdown.prevent="startHold"
+              @pointerup="stopHold"
+              @pointerleave="stopHold"
+              @pointercancel="stopHold"
+              @contextmenu.prevent
+            >
+              <span class="hold-bar" :style="{ width: pressProgress + '%' }"></span>
+              <span class="hold-label">长按删除</span>
             </button>
             <button class="btn" :disabled="deleting" @click="deleteModal = false">取消</button>
           </div>
@@ -1077,6 +1126,40 @@ function fmtTime(iso: string) {
 
 .del-actions .btn {
   min-width: 120px;
+}
+
+/* ── 长按删除按钮 ── */
+.btn-hold {
+  position: relative;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;
+}
+
+.hold-bar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0%;
+  /* 红色进度条（略透明，保证按钮上的文字始终可读） */
+  background: var(--danger);
+  opacity: 0.5;
+  pointer-events: none;
+  /* 松手时：快速滑回起点 */
+  transition: width 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* 按住期间逐帧驱动进度，必须禁用过渡，保证曲线精确 */
+.btn-hold.is-holding .hold-bar {
+  transition: none;
+}
+
+.hold-label {
+  position: relative;
+  z-index: 1;
 }
 
 /* ── 右侧正文 ── */
