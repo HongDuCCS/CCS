@@ -18,6 +18,7 @@ const error = ref('')
 const notice = ref('')
 const coverInput = ref<HTMLInputElement | null>(null)
 const coverUploading = ref(false)
+const showCancel = ref(false)
 
 const form = ref({
   title: '',
@@ -105,6 +106,11 @@ async function save(publish: boolean) {
     saving.value = false
   }
 }
+
+function confirmLeave(): void {
+  showCancel.value = false
+  router.push('/articles');
+}
 </script>
 
 <template>
@@ -173,7 +179,7 @@ async function save(publish: boolean) {
           <button class="btn btn-primary" :disabled="saving" type="submit">
             {{ saving ? '保存中…' : isEdit ? '保存修改' : '提交' }}
           </button>
-          <button class="btn" type="button" :disabled="saving" @click="router.push('/articles')">
+          <button class="btn" type="button" :disabled="saving" @click="showCancel = true">
             取消
           </button>
           <span v-if="!auth.isAdmin && !isEdit" class="muted" style="margin-left: auto">
@@ -183,7 +189,24 @@ async function save(publish: boolean) {
       </form>
     </template>
   </div>
+    <!-- 取消确认弹窗 -->
+    <teleport to="body">
+      <transition name="modal">
+        <div v-if="showCancel" class="del-mask" @click.self="showCancel = false">
+          <div class="del-modal">
+            <h3 class="del-title">确定要取消编辑吗？</h3>
+            <p class="del-warn">未保存的内容将会丢失，确定要离开吗？</p>
+            <div class="del-actions">
+              <button class="btn btn-danger" @click="confirmLeave">确定离开</button>
+              <button class="btn" @click="showCancel = false">继续编辑</button>
+            </div>
+          </div>
+        </div>
+      </transition>
+    </teleport>
   </div>
+
+
 </template>
 
 <style scoped>
@@ -238,5 +261,76 @@ async function save(publish: boolean) {
   align-items: center;
   gap: 10px;
   padding-top: 18px;
+}
+
+/* ── 取消确认弹窗 ── */
+.del-mask {
+  position: fixed;
+  inset: 0;
+  background: rgba(10, 16, 30, 0.6);
+  backdrop-filter: blur(10px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 300;
+  padding: 20px;
+}
+
+.del-modal {
+  width: 100%;
+  max-width: 420px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.35);
+  padding: 30px 32px;
+  text-align: center;
+}
+
+.del-title {
+  font-size: 18px;
+  font-weight: 800;
+  margin-bottom: 10px;
+}
+
+.del-warn {
+  font-size: 13.5px;
+  color: var(--text-2);
+  line-height: 1.8;
+  background: var(--warning-bg);
+  border-radius: 10px;
+  padding: 12px 16px;
+  margin-bottom: 20px;
+}
+
+.del-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+}
+
+.modal-enter-active,
+.modal-leave-active {
+  transition: opacity 0.22s ease;
+}
+
+.modal-enter-active .del-modal,
+.modal-leave-active .del-modal {
+  transition: transform 0.22s ease, opacity 0.22s ease;
+}
+
+.modal-enter-from,
+.modal-leave-to {
+  opacity: 0;
+}
+
+.modal-enter-from .del-modal {
+  transform: translateY(14px) scale(0.96);
+  opacity: 0;
+}
+
+.modal-leave-to .del-modal {
+  transform: translateY(8px) scale(0.97);
+  opacity: 0;
 }
 </style>
