@@ -220,6 +220,7 @@ onMounted(() => {
   editor.$on('change', (e: any) => {
     currentValue = e.detail.value
     emit('update:modelValue', currentValue)
+    editor.$set({ value: currentValue }) // 同步更新编辑器内容（避免外部修改后光标跳到末尾）
   })
   // 挂载后拿到预览容器（markdown-body 为预览块的直接父级）
   rootEl = el.value.querySelector('.bytemd') as HTMLElement | null

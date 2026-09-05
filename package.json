@@ -5,11 +5,15 @@
   "scripts": {
     "dev:web": "pnpm --filter @ccs/web dev",
     "dev:api": "pnpm --filter @ccs/api dev",
+    "dev": "pnpm dev:api & pnpm dev:web",
     "build": "pnpm --filter @ccs/web build",
     "typecheck": "pnpm -r typecheck",
     "db:migrate:local": "pnpm --filter @ccs/api db:migrate:local",
     "db:migrate:remote": "pnpm --filter @ccs/api db:migrate:remote",
     "deploy:api": "pnpm --filter @ccs/api run deploy",
     "deploy:web": "pnpm --filter @ccs/web run deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.129.0"
   }
 }
