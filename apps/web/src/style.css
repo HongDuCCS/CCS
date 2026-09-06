@@ -634,6 +634,7 @@ body,
 }
 
 /* ── 移动端适配 ── */
+/* iOS Safari 聚焦放大：输入控件字号 ≥16px */
 @media (max-width: 768px) {
   .container {
     padding: 0 14px;
@@ -650,6 +651,29 @@ body,
   .page-title {
     font-size: 19px;
     margin-bottom: 14px;
+  }
+
+  .input,
+  .textarea,
+  .select {
+    font-size: 16px;
+  }
+
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+  }
+}
+
+/* 触屏设备：去掉 hover 残留、保证点击响应够大 */
+@media (max-width: 768px) {
+  .btn {
+    min-height: 40px;
+  }
+
+  .btn-sm {
+    min-height: 32px;
   }
 }
 

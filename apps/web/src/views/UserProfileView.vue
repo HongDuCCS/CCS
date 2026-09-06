@@ -229,6 +229,31 @@ function fmtDate(iso: string) {
   }
 }
 
+/* 极窄屏：用户信息条紧凑化 */
+@media (max-width: 480px) {
+  .profile-bar {
+    padding: 16px 14px;
+    gap: 12px;
+  }
+
+  .profile-avatar {
+    width: 58px;
+    height: 58px;
+  }
+
+  .avatar-fallback {
+    font-size: 22px;
+  }
+
+  .profile-info {
+    min-width: 0;
+  }
+
+  .profile-nick {
+    font-size: 18px;
+  }
+}
+
 /* 联系方式（一列） */
 .contact-card {
   padding: 18px 20px;

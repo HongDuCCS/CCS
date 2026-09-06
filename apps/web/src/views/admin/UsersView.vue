@@ -509,4 +509,22 @@ onMounted(load)
   color: var(--brand);
   text-decoration: none;
 }
+
+/* 窄屏：弹窗行允许换行，标题独立成行 */
+@media (max-width: 640px) {
+  .article-row {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .article-link {
+    max-width: none;
+    width: 100%;
+    white-space: normal;
+  }
+
+  .article-row .muted {
+    margin-left: 0;
+  }
+}
 </style>

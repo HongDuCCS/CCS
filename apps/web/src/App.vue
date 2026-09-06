@@ -165,23 +165,24 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </div>
+  </header>
 
-    <!-- 导航行（sticky） -->
-    <div class="navbar">
-      <div class="container navbar-inner">
-        <nav class="nav">
-          <router-link to="/" class="nav-link" exact-active-class="active">首页</router-link>
-          <router-link
-            v-for="(label, key) in CATEGORY_LABELS"
-            :key="key"
-            :to="`/category/${key}`"
-            class="nav-link"
-            active-class="active"
-          >
-            {{ label }}
-          </router-link>
-          <router-link to="/about" class="nav-link" active-class="active">关于</router-link>
-        </nav>
+  <!-- 导航行：独立于报头，sticky 吸顶真正生效（包含块为整个文档） -->
+  <div class="navbar">
+    <div class="container navbar-inner">
+      <nav class="nav">
+        <router-link to="/" class="nav-link" exact-active-class="active">首页</router-link>
+        <router-link
+          v-for="(label, key) in CATEGORY_LABELS"
+          :key="key"
+          :to="`/category/${key}`"
+          class="nav-link"
+          active-class="active"
+        >
+          {{ label }}
+        </router-link>
+        <router-link to="/about" class="nav-link" active-class="active">关于</router-link>
+      </nav>
 
         <div class="navbar-actions">
           <!-- 消息铃铛（登录后显示，用户框左侧） -->
@@ -296,7 +297,6 @@ onBeforeUnmount(() => {
         </div>
       </transition>
     </div>
-  </header>
 
   <main class="site-main">
     <router-view v-slot="{ Component }">
@@ -758,10 +758,6 @@ onBeforeUnmount(() => {
   .masthead-tag,
   .masthead-clock {
     display: none;
-  }
-
-  .masthead-inner {
-    grid-template-columns: 1fr auto;
   }
 
   .masthead-icon {

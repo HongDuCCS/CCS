@@ -606,12 +606,21 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onPwdKeydown))
 .contact-table-wrap {
   border: 1px solid var(--border);
   border-radius: 10px;
-  overflow: hidden;
+  /* 窄屏表格超宽时可横向滚动（不要裁掉删除列） */
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   margin-bottom: 12px;
 }
 
 .contact-table {
   margin: 0;
+}
+
+/* 窄屏下表格按最小宽度滚动，输入框不被压扁 */
+@media (max-width: 560px) {
+  .contact-table {
+    min-width: 420px;
+  }
 }
 
 .contact-table th,
