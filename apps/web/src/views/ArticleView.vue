@@ -403,30 +403,8 @@ function fmtTime(iso: string) {
     <div v-else-if="error" class="alert alert-error">{{ error }}</div>
 
     <div v-else-if="article" class="article-layout">
-      <!-- 左 1/3：目录 + 作者信息 + 文章概括 -->
-      <aside class="side">
-        <!-- 大纲（正文有标题时显示） -->
-        <div v-if="tocItems.length" class="card toc-card">
-          <h2 class="info-title">
-            <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true" style="vertical-align: -2px; margin-right: 6px"><path d="M1.5 2.75a.75.75 0 0 1 .75-.75h12.5a.75.75 0 0 1 0 1.5H2.25a.75.75 0 0 1-.75-.75zM1.5 8a.75.75 0 0 1 .75-.75h12.5a.75.75 0 0 1 0 1.5H2.25A.75.75 0 0 1 1.5 8zm0 5.25a.75.75 0 0 1 .75-.75h12.5a.75.75 0 0 1 0 1.5H2.25a.75.75 0 0 1-.75-.75z"/></svg>
-            大纲
-          </h2>
-          <nav class="toc-nav">
-            <button
-              v-for="(item, i) in tocItems"
-              :key="i"
-              type="button"
-              class="toc-item"
-              :class="{ active: i === activeToc }"
-              :style="{ paddingLeft: `${8 + (item.level - 1) * 14}px` }"
-              :title="item.text"
-              @click="jumpToHeading(item)"
-            >
-              {{ item.text }}
-            </button>
-          </nav>
-        </div>
-
+      <!-- 左栏：个人信息 + 文章概括 -->
+      <aside class="side side-left">
         <div class="card author-card">
           <router-link :to="`/user/${article.author_username}`" class="author-head">
             <img
@@ -485,8 +463,48 @@ function fmtTime(iso: string) {
           </div>
           <p v-if="article.summary" class="info-summary">{{ article.summary }}</p>
         </div>
+      </aside>
 
-        <!-- 无标题卡片：评论入口 + 文章操作 -->
+      <!-- 中栏：正文（居中） -->
+      <main class="main">
+        <h1 class="title">{{ article.title }}</h1>
+        <div
+          ref="contentRef"
+          class="content"
+          @click="onContentClick"
+        >
+          <MarkdownViewer v-if="contentHtml" :content="contentHtml" />
+        </div>
+        <div class="foot muted">
+          <router-link to="/">← 返回首页</router-link>
+        </div>
+      </main>
+
+      <!-- 右栏：大纲 + 评论入口/文章操作 -->
+      <aside class="side side-right">
+        <!-- 大纲（正文有标题时显示） -->
+        <div v-if="tocItems.length" class="card toc-card">
+          <h2 class="info-title">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true" style="vertical-align: -2px; margin-right: 6px"><path d="M1.5 2.75a.75.75 0 0 1 .75-.75h12.5a.75.75 0 0 1 0 1.5H2.25a.75.75 0 0 1-.75-.75zM1.5 8a.75.75 0 0 1 .75-.75h12.5a.75.75 0 0 1 0 1.5H2.25A.75.75 0 0 1 1.5 8zm0 5.25a.75.75 0 0 1 .75-.75h12.5a.75.75 0 0 1 0 1.5H2.25a.75.75 0 0 1-.75-.75z"/></svg>
+            大纲
+          </h2>
+          <nav class="toc-nav">
+            <button
+              v-for="(item, i) in tocItems"
+              :key="i"
+              type="button"
+              class="toc-item"
+              :class="{ active: i === activeToc }"
+              :style="{ paddingLeft: `${8 + (item.level - 1) * 14}px` }"
+              :title="item.text"
+              @click="jumpToHeading(item)"
+            >
+              {{ item.text }}
+            </button>
+          </nav>
+        </div>
+
+        <!-- 评论入口 + 文章操作 -->
         <div class="card side-card">
           <button class="comments-entry" type="button" @click="commentsModal = true">
             <span class="comments-entry-icon"><Icon name="clipboard" :size="16" /></span>
@@ -509,21 +527,6 @@ function fmtTime(iso: string) {
           </div>
         </div>
       </aside>
-
-      <!-- 右 2/3：正文 -->
-      <main class="main">
-        <h1 class="title">{{ article.title }}</h1>
-        <div
-          ref="contentRef"
-          class="content"
-          @click="onContentClick"
-        >
-          <MarkdownViewer v-if="contentHtml" :content="contentHtml" />
-        </div>
-        <div class="foot muted">
-          <router-link to="/">← 返回首页</router-link>
-        </div>
-      </main>
     </div>
 
     <!-- 图片灯箱 -->
@@ -711,17 +714,18 @@ function fmtTime(iso: string) {
 
 <style scoped>
 .wide {
-  max-width: 1060px;
+  max-width: 1200px;
 }
 
+/* 三栏：左（作者/概括）｜中（正文居中）｜右（大纲/评论） */
 .article-layout {
   display: grid;
-  grid-template-columns: 1fr 2fr;
-  gap: 22px;
+  grid-template-columns: 240px minmax(0, 1fr) 250px;
+  gap: 20px;
   align-items: start;
 }
 
-@media (max-width: 860px) {
+@media (max-width: 1020px) {
   .article-layout {
     grid-template-columns: 1fr;
   }
@@ -732,11 +736,20 @@ function fmtTime(iso: string) {
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+.side-left {
   position: sticky;
   top: 66px;
 }
 
-@media (max-width: 860px) {
+/* ── 右侧栏 ── */
+.side-right {
+  position: sticky;
+  top: 66px;
+}
+
+@media (max-width: 1020px) {
   .side {
     position: static;
     flex-direction: row;
