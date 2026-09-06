@@ -219,24 +219,6 @@ function fmtDate(iso: string | null) {
   gap: 16px;
 }
 
-@media (max-width: 1000px) {
-  .skeleton-grid {
-    grid-template-columns: repeat(3, 1fr);
-  }
-}
-
-@media (max-width: 720px) {
-  .skeleton-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-
-@media (max-width: 420px) {
-  .skeleton-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
 .skeleton-card {
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -261,12 +243,6 @@ function fmtDate(iso: string | null) {
   grid-template-columns: 1.55fr 1fr;
   gap: 18px;
   margin-bottom: 22px;
-}
-
-@media (max-width: 900px) {
-  .headline-grid {
-    grid-template-columns: 1fr;
-  }
 }
 
 .hero-card {
@@ -317,18 +293,6 @@ function fmtDate(iso: string | null) {
 @keyframes border-beam {
   to {
     --beam-angle: 360deg;
-  }
-}
-
-@media (max-width: 900px) {
-  .hero-card {
-    height: 300px;
-  }
-}
-
-@media (max-width: 480px) {
-  .hero-card {
-    height: 260px;
   }
 }
 
@@ -400,12 +364,6 @@ function fmtDate(iso: string | null) {
   overflow: hidden;
 }
 
-@media (max-width: 480px) {
-  .hero-title {
-    font-size: 20px;
-  }
-}
-
 .hero-summary {
   font-size: 13.5px;
   color: rgba(255, 255, 255, 0.75);
@@ -420,18 +378,6 @@ function fmtDate(iso: string | null) {
   display: flex;
   flex-direction: column;
   gap: 18px;
-}
-
-@media (max-width: 900px) {
-  .secondary-col {
-    flex-direction: row;
-  }
-}
-
-@media (max-width: 640px) {
-  .secondary-col {
-    flex-direction: column;
-  }
 }
 
 .secondary-card {
@@ -460,13 +406,6 @@ function fmtDate(iso: string | null) {
   object-fit: cover;
   flex-shrink: 0;
   border: 1px solid var(--border);
-}
-
-@media (max-width: 900px) {
-  .secondary-cover {
-    width: 110px;
-    height: 80px;
-  }
 }
 
 .secondary-body {
@@ -552,24 +491,6 @@ function fmtDate(iso: string | null) {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 16px;
-}
-
-@media (max-width: 1000px) {
-  .card-grid {
-    grid-template-columns: repeat(3, 1fr);
-  }
-}
-
-@media (max-width: 720px) {
-  .card-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-
-@media (max-width: 420px) {
-  .card-grid {
-    grid-template-columns: 1fr;
-  }
 }
 
 .mini-card {

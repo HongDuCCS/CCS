@@ -633,56 +633,6 @@ body,
     color 0.2s ease;
 }
 
-/* ── 移动端适配 ── */
-/* iOS Safari 聚焦放大：输入控件字号 ≥16px */
-@media (max-width: 768px) {
-  .container {
-    padding: 0 14px;
-  }
-
-  .card {
-    padding: 18px;
-  }
-
-  .site-main {
-    padding: 16px 0 36px;
-  }
-
-  .page-title {
-    font-size: 19px;
-    margin-bottom: 14px;
-  }
-
-  .input,
-  .textarea,
-  .select {
-    font-size: 16px;
-  }
-
-  input,
-  textarea,
-  select {
-    font-size: 16px;
-  }
-}
-
-/* 触屏设备：去掉 hover 残留、保证点击响应够大 */
-@media (max-width: 768px) {
-  .btn {
-    min-height: 40px;
-  }
-
-  .btn-sm {
-    min-height: 32px;
-  }
-}
-
-@media (max-width: 480px) {
-  .hero h1 {
-    font-size: 24px;
-  }
-}
-
 /* ── 滚动入场动画 ── */
 .reveal-init {
   opacity: 0;

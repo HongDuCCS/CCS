@@ -377,18 +377,6 @@ onMounted(load)
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.2);
 }
 
-@media (max-width: 640px) {
-  .modal {
-    max-height: 92vh;
-    border-radius: 12px;
-  }
-
-  .modal-mask {
-    padding: 10px;
-    align-items: flex-end;
-  }
-}
-
 .modal-head {
   display: flex;
   align-items: center;
@@ -425,12 +413,6 @@ onMounted(load)
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 0 16px;
-}
-
-@media (max-width: 560px) {
-  .form-grid {
-    grid-template-columns: 1fr;
-  }
 }
 
 .avatar-edit {
@@ -508,23 +490,5 @@ onMounted(load)
 .article-link:hover {
   color: var(--brand);
   text-decoration: none;
-}
-
-/* 窄屏：弹窗行允许换行，标题独立成行 */
-@media (max-width: 640px) {
-  .article-row {
-    flex-wrap: wrap;
-    row-gap: 6px;
-  }
-
-  .article-link {
-    max-width: none;
-    width: 100%;
-    white-space: normal;
-  }
-
-  .article-row .muted {
-    margin-left: 0;
-  }
 }
 </style>

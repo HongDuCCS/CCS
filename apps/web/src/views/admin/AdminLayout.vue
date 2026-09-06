@@ -60,38 +60,6 @@ const pageTitle = computed(
   align-items: start;
 }
 
-@media (max-width: 760px) {
-  .admin-layout {
-    grid-template-columns: 1fr;
-  }
-
-  /* 移动端：侧边栏变为顶部横排导航 */
-  .sidebar {
-    position: static;
-    padding: 12px;
-  }
-
-  .side-user {
-    padding: 0 4px 10px;
-    margin-bottom: 8px;
-  }
-
-  .side-nav {
-    flex-direction: row;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    gap: 6px;
-    padding-bottom: 4px;
-    -webkit-overflow-scrolling: touch;
-  }
-
-  .side-link {
-    white-space: nowrap;
-    padding: 7px 12px;
-    font-size: 13.5px;
-  }
-}
-
 .sidebar {
   padding: 18px 14px;
   position: sticky;

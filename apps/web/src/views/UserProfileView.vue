@@ -223,37 +223,6 @@ function fmtDate(iso: string) {
   align-items: start;
 }
 
-@media (max-width: 860px) {
-  .below-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-/* 极窄屏：用户信息条紧凑化 */
-@media (max-width: 480px) {
-  .profile-bar {
-    padding: 16px 14px;
-    gap: 12px;
-  }
-
-  .profile-avatar {
-    width: 58px;
-    height: 58px;
-  }
-
-  .avatar-fallback {
-    font-size: 22px;
-  }
-
-  .profile-info {
-    min-width: 0;
-  }
-
-  .profile-nick {
-    font-size: 18px;
-  }
-}
-
 /* 联系方式（一列） */
 .contact-card {
   padding: 18px 20px;
@@ -375,13 +344,6 @@ function fmtDate(iso: string) {
   border-radius: 8px;
   border: 1px solid var(--border);
   flex-shrink: 0;
-}
-
-@media (max-width: 480px) {
-  .article-cover {
-    width: 84px;
-    height: 56px;
-  }
 }
 
 .article-summary {
