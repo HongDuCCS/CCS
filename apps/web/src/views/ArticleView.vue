@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '@/api'
 import type { Article } from '@/types'
@@ -258,8 +258,89 @@ function onKeydown(e: KeyboardEvent) {
   else if (e.key === 'ArrowRight') nextLb()
 }
 
+// ── 大纲（目录）──
+interface TocItem {
+  level: number
+  text: string
+  el: HTMLElement
+}
+const tocItems = ref<TocItem[]>([])
+const activeToc = ref(-1)
+let tocObserver: MutationObserver | null = null
+let tocScanTimer: number | null = null
+let tocScrollRaf = 0
+
+// 扫描正文标题生成目录
+function scanToc() {
+  const root = contentRef.value
+  if (!root) return
+  const heads = Array.from(root.querySelectorAll('h1, h2, h3, h4, h5, h6'))
+  const items: TocItem[] = []
+  heads.forEach((h) => {
+    const text = (h.textContent ?? '').replace(/\s+/g, ' ').trim()
+    if (!text) return
+    items.push({ level: Number(h.tagName.slice(1)), text, el: h as HTMLElement })
+  })
+  tocItems.value = items
+  updateActiveToc()
+}
+
+function scheduleTocScan() {
+  if (tocScanTimer !== null) window.clearTimeout(tocScanTimer)
+  tocScanTimer = window.setTimeout(() => {
+    tocScanTimer = null
+    scanToc()
+  }, 120)
+}
+
+function initTocObserver() {
+  if (!contentRef.value) return
+  if (!tocObserver) {
+    tocObserver = new MutationObserver(() => scheduleTocScan())
+    tocObserver.observe(contentRef.value, { childList: true, subtree: true })
+  }
+  scanToc()
+}
+
+// 点击目录项 → 平滑滚动到标题（期间暂不高亮跳动，等滚动稳定）
+let tocJumpUntil = 0
+function jumpToHeading(item: TocItem) {
+  tocJumpUntil = Date.now() + 700
+  activeToc.value = tocItems.value.indexOf(item)
+  item.el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
+// 滚动时更新当前高亮的目录项
+function updateActiveToc() {
+  // 点击目录后的平滑滚动过程中不闪动高亮
+  if (Date.now() < tocJumpUntil) return
+  const items = tocItems.value
+  if (!items.length) {
+    activeToc.value = -1
+    return
+  }
+  // 页面顶部以下 ~110px 处视作阅读位置（避开导航栏与留白）
+  const probeY = window.scrollY + 110
+  let cur = -1
+  for (let i = 0; i < items.length; i++) {
+    const top = items[i].el.getBoundingClientRect().top + window.scrollY
+    if (top <= probeY) cur = i
+    else break
+  }
+  activeToc.value = cur
+}
+
+function onTocScroll() {
+  if (tocScrollRaf) cancelAnimationFrame(tocScrollRaf)
+  tocScrollRaf = requestAnimationFrame(() => {
+    tocScrollRaf = 0
+    updateActiveToc()
+  })
+}
+
 onMounted(async () => {
   window.addEventListener('keydown', onKeydown)
+  window.addEventListener('scroll', onTocScroll, { passive: true })
   try {
     const data = await api.get<{ article: Article }>(`/api/articles/${route.params.id}`)
     article.value = data.article
@@ -271,7 +352,26 @@ onMounted(async () => {
   }
 })
 
-onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+// 文章内容变化（加载完成 / 切换文章）后重建目录
+watch(
+  () => article.value,
+  (a) => {
+    tocItems.value = []
+    activeToc.value = -1
+    tocObserver?.disconnect()
+    tocObserver = null
+    if (a) nextTick(() => initTocObserver())
+  },
+)
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('scroll', onTocScroll)
+  tocObserver?.disconnect()
+  tocObserver = null
+  if (tocScanTimer !== null) window.clearTimeout(tocScanTimer)
+  if (tocScrollRaf) cancelAnimationFrame(tocScrollRaf)
+})
 
 function fmtDate(iso: string | null) {
   if (!iso) return ''
@@ -300,8 +400,30 @@ function fmtTime(iso: string) {
     <div v-else-if="error" class="alert alert-error">{{ error }}</div>
 
     <div v-else-if="article" class="article-layout">
-      <!-- 左 1/3：作者信息 + 文章概括 -->
+      <!-- 左 1/3：目录 + 作者信息 + 文章概括 -->
       <aside class="side">
+        <!-- 大纲（正文有标题时显示） -->
+        <div v-if="tocItems.length" class="card toc-card">
+          <h2 class="info-title">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true" style="vertical-align: -2px; margin-right: 6px"><path d="M1.5 2.75a.75.75 0 0 1 .75-.75h12.5a.75.75 0 0 1 0 1.5H2.25a.75.75 0 0 1-.75-.75zM1.5 8a.75.75 0 0 1 .75-.75h12.5a.75.75 0 0 1 0 1.5H2.25A.75.75 0 0 1 1.5 8zm0 5.25a.75.75 0 0 1 .75-.75h12.5a.75.75 0 0 1 0 1.5H2.25a.75.75 0 0 1-.75-.75z"/></svg>
+            大纲
+          </h2>
+          <nav class="toc-nav">
+            <button
+              v-for="(item, i) in tocItems"
+              :key="i"
+              type="button"
+              class="toc-item"
+              :class="{ active: i === activeToc }"
+              :style="{ paddingLeft: `${8 + (item.level - 1) * 14}px` }"
+              :title="item.text"
+              @click="jumpToHeading(item)"
+            >
+              {{ item.text }}
+            </button>
+          </nav>
+        </div>
+
         <div class="card author-card">
           <router-link :to="`/user/${article.author_username}`" class="author-head">
             <img
@@ -622,6 +744,59 @@ function fmtTime(iso: string) {
     flex: 1;
     min-width: 240px;
   }
+
+  /* 窄屏：目录卡片占满整行，横向可滚动 */
+  .toc-card {
+    flex-basis: 100% !important;
+  }
+}
+
+/* ── 大纲卡片 ── */
+.toc-card {
+  padding: 16px 18px;
+}
+
+.toc-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: min(46vh, 360px);
+  overflow-y: auto;
+  margin: 0 -6px;
+  padding: 0 6px;
+  scrollbar-width: thin;
+}
+
+.toc-item {
+  display: block;
+  width: 100%;
+  border: none;
+  background: transparent;
+  text-align: left;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-2);
+  padding: 5px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-left: 2px solid transparent;
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.toc-item:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.toc-item.active {
+  background: var(--brand-light);
+  color: var(--brand);
+  border-left-color: var(--brand);
+  font-weight: 600;
 }
 
 .author-card {
@@ -1204,6 +1379,16 @@ function fmtTime(iso: string) {
 /* 正文图片可点击（放大） */
 .content :deep(img) {
   cursor: zoom-in;
+}
+
+/* 目录跳转时避开顶部导航栏 */
+.content :deep(h1),
+.content :deep(h2),
+.content :deep(h3),
+.content :deep(h4),
+.content :deep(h5),
+.content :deep(h6) {
+  scroll-margin-top: 96px;
 }
 
 .foot {
