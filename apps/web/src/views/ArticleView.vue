@@ -352,15 +352,18 @@ onMounted(async () => {
   }
 })
 
-// 文章内容变化（加载完成 / 切换文章）后重建目录
+// 文章加载完成（article 就绪且 loading 结束）后初始化大纲
+// 注意：article 赋值时 loading 仍为 true（spinner 分支），contentRef 尚未渲染，
+// 必须等 loading 变 false 后再扫描
 watch(
-  () => article.value,
-  (a) => {
+  [article, loading],
+  () => {
+    if (!article.value || loading.value) return
     tocItems.value = []
     activeToc.value = -1
     tocObserver?.disconnect()
     tocObserver = null
-    if (a) nextTick(() => initTocObserver())
+    nextTick(() => initTocObserver())
   },
 )
 
