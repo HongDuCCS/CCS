@@ -710,20 +710,20 @@ function fmtTime(iso: string) {
 
 <style scoped>
 .wide {
-  max-width: 1240px;
+  max-width: 1320px;
 }
 
-/* 三栏：左（作者/概括/评论）｜中（正文，占大）｜右（大纲，窄） */
+/* 三栏：左（作者/概括/评论，加宽）｜中（正文，占大）｜右（大纲，更窄） */
 .article-layout {
   display: grid;
-  grid-template-columns: 240px minmax(0, 1fr) 220px;
-  gap: 24px;
+  grid-template-columns: 280px minmax(0, 1fr) 190px;
+  gap: 26px;
   align-items: start;
 }
 
 /* 无标题（无大纲）时正文占满右侧空间 */
 .layout-no-toc {
-  grid-template-columns: 240px minmax(0, 1fr);
+  grid-template-columns: 280px minmax(0, 1fr);
 }
 
 .layout-no-toc .side-right {
@@ -771,28 +771,27 @@ function fmtTime(iso: string) {
   }
 }
 
-/* ── 大纲（VitePress 风格：无卡片、轻量导航）── */
+/* ── 大纲（VitePress 式：细字 + 左侧竖条指示、无背景块）── */
 .toc-panel {
   min-width: 0;
 }
 
 .toc-title {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
-  letter-spacing: 0.6px;
+  letter-spacing: 0.8px;
   text-transform: uppercase;
   color: var(--text-3);
-  margin: 2px 8px 10px;
+  margin: 2px 10px 8px;
 }
 
 .toc-nav {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   max-height: min(56vh, 480px);
   overflow-y: auto;
   scrollbar-width: thin;
-  padding-left: 8px;
 }
 
 .toc-item {
@@ -801,32 +800,33 @@ function fmtTime(iso: string) {
   background: transparent;
   text-align: left;
   font-family: inherit;
-  font-size: 13px;
-  line-height: 1.55;
+  font-size: 12.5px;
+  line-height: 1.45;
   color: var(--text-2);
-  padding: 4px 10px;
-  border-radius: 6px;
+  padding: 3px 8px 3px 10px;
+  border-radius: 5px;
   cursor: pointer;
   text-decoration: none;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  border-left: 2px solid transparent;
-  margin-left: -10px; /* 让激活指示线与导航容器左缘对齐 */
-  transition: color 0.15s, background-color 0.15s, border-color 0.15s;
+  /* VitePress 式竖条：平时透明，激活/悬停点亮 */
+  box-shadow: inset 2px 0 0 0 transparent;
+  transition: color 0.15s, box-shadow 0.15s, background-color 0.15s;
 }
 
 .toc-item:hover {
-  background: var(--hover);
+  background: var(--bg-soft);
   color: var(--text);
   text-decoration: none;
+  box-shadow: inset 2px 0 0 0 var(--text-3);
 }
 
 .toc-item.active {
   color: var(--brand);
-  border-left-color: var(--brand);
   background: var(--brand-light);
   font-weight: 600;
+  box-shadow: inset 2px 0 0 0 var(--brand);
 }
 
 .author-card {
