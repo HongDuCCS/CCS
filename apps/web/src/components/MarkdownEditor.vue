@@ -196,8 +196,8 @@ onMounted(() => {
       previewDebounce: 150,
       plugins,
       sanitize: extendSanitizeSchema,
-      // 中文界面，Write 标签显示为「代码」
-      locale: { ...zh_Hans, write: '代码' },
+      // 中文界面，Write 标签显示为「代码」，字数标签显示为「词数」
+      locale: { ...zh_Hans, write: '代码', words: '词数' },
       // 图片上传：本地上传（选择文件/拖拽/粘贴均走这里）
       uploadImages: async (files: File[]) => {
         const urls: string[] = []
