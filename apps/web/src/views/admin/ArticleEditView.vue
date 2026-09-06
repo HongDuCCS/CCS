@@ -128,7 +128,7 @@ function confirmLeave(): void {
     <template v-else>
       <form @submit.prevent="save(false)">
         <div class="form-item">
-          <label>标题 *</label>
+          <label>标题 <span class="required-star-red">*</span></label>
           <input v-model="form.title" class="input" placeholder="文章标题" maxlength="120" />
         </div>
 
@@ -171,7 +171,7 @@ function confirmLeave(): void {
         </div>
 
         <div class="form-item">
-          <label>正文 *（Markdown 格式，支持图片本地上传）</label>
+          <label>正文 <span class="required-star-red">*</span> （格式，支持图片本地上传）</label>
           <MarkdownEditor v-model="form.content" />
         </div>
 
@@ -332,5 +332,9 @@ function confirmLeave(): void {
 .modal-leave-to .del-modal {
   transform: translateY(8px) scale(0.97);
   opacity: 0;
+}
+
+.required-star-red {
+  color: red;
 }
 </style>
