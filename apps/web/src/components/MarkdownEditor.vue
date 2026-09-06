@@ -38,7 +38,16 @@ const plugins = [
     editorEffect(ctx: any) {
       cm = ctx.editor
       rootEl = ctx.root
+      // 光标跟随：移动光标 / 内容变化时同步预览滚动
+      cm.on('cursorActivity', onCursorActivity)
+      cm.on('change', onEditorChange)
       return () => {
+        try {
+          cm?.off('cursorActivity', onCursorActivity)
+          cm?.off('change', onEditorChange)
+        } catch {
+          /* 实例已销毁则忽略 */
+        }
         cm = null
         rootEl = null
       }
@@ -59,8 +68,21 @@ function getProcessorInstance() {
 // 切换视图模式：源代码模式隐藏预览、编辑区全宽（CSS 控制），再让 CodeMirror 重排
 function switchMode(mode: 'default' | 'source') {
   viewMode.value = mode
-  // 等 CSS 生效后再刷新 CodeMirror 布局（宽度变化时行重排）
-  setTimeout(() => cm?.refresh(), 60)
+  if (mode === 'default') {
+    // 回到分屏模式：重新对齐一次预览到光标位置
+    lastCursorBlock = -1
+    setTimeout(() => {
+      const idx = blockIndexAtCursor()
+      if (idx >= 0) {
+        lastCursorBlock = idx
+        scrollPreviewToBlock(idx)
+      }
+      cm?.refresh()
+    }, 80)
+  } else {
+    // 等 CSS 生效后再刷新 CodeMirror 布局（宽度变化时行重排）
+    setTimeout(() => cm?.refresh(), 60)
+  }
 }
 
 // ── 点击预览 → 光标跳到源码对应块（在预览区也能写）──
@@ -87,6 +109,91 @@ function jumpToSource(e: MouseEvent) {
   } catch {
     /* 解析异常忽略 */
   }
+}
+
+// ── 光标跟随：源码光标移动/编辑时，预览滚动到对应块（Typora 式）──
+let cursorSyncTimer: number | null = null
+let lastCursorBlock = -1
+
+// 解析 hast，返回光标行所属的顶层块索引；找不到返回 -1
+function blockIndexAtCursor(): number {
+  if (!cm) return -1
+  const cursorLine = cm.getCursor().line // 0-based
+  let elements: any[] = []
+  try {
+    const file = getProcessorInstance().processSync(cm.getValue())
+    elements = (file.result?.children ?? []).filter((v: any) => v.type === 'element')
+  } catch {
+    return -1
+  }
+  let idx = -1
+  for (let i = 0; i < elements.length; i++) {
+    const p = elements[i]?.position
+    if (!p?.start?.line) continue
+    // remark 行号为 1-based：光标行落在块范围内则记录，超出后停止
+    if (p.start.line - 1 <= cursorLine) idx = i
+    else break
+  }
+  return idx
+}
+
+// 将预览滚动到第 idx 个顶层块（若该块不在可视区内则滚动到其顶部）
+// 注意：bytemd 自带滚动同步（preview scroll → editor scroll），平滑滚动会多次触发、
+// 反复带动编辑区；这里用一次性定位，避免抖动
+function scrollPreviewToBlock(idx: number) {
+  if (!previewBody) return
+  const scrollBox = previewBody.parentElement // .bytemd-preview（滚动容器）
+  if (!scrollBox) return
+  const blocks = Array.from(previewBody.children).filter((n) => n instanceof HTMLElement)
+  if (idx < 0 || idx >= blocks.length) return
+  const target = blocks[idx] as HTMLElement
+  const boxRect = scrollBox.getBoundingClientRect()
+  const tRect = target.getBoundingClientRect()
+  // 目标块顶部相对滚动容器的内容坐标
+  const relTop = tRect.top - boxRect.top + scrollBox.scrollTop
+  const top = relTop - 10
+  if (Math.abs(scrollBox.scrollTop - top) > 4) {
+    scrollBox.scrollTop = top
+  }
+}
+
+function onCursorActivity() {
+  if (viewMode.value !== 'default') return // 源码单栏模式没有预览
+  if (cursorSyncTimer !== null) window.clearTimeout(cursorSyncTimer)
+  cursorSyncTimer = window.setTimeout(() => {
+    cursorSyncTimer = null
+    if (!cm) return
+    const idx = blockIndexAtCursor()
+    if (idx < 0) return
+    if (idx !== lastCursorBlock) {
+      lastCursorBlock = idx
+      scrollPreviewToBlock(idx)
+      return
+    }
+    // 同一块内（如长块中间编辑）：仅在整块完全滚出视野时拉回一次
+    const scrollBox = previewBody?.parentElement
+    const block = previewBody?.children[idx] as HTMLElement | undefined
+    if (scrollBox && block) {
+      const bRect = scrollBox.getBoundingClientRect()
+      const elRect = block.getBoundingClientRect()
+      const intersects = elRect.bottom > bRect.top && elRect.top < bRect.bottom
+      if (!intersects) scrollPreviewToBlock(idx)
+    }
+  }, 90) // 轻微防抖，避免输入时高频触发
+}
+
+function onEditorChange() {
+  // 内容变化后预览有 150ms 防抖渲染，等渲染完再校正一次光标位置
+  if (viewMode.value !== 'default' || !cm) return
+  if (cursorSyncTimer !== null) window.clearTimeout(cursorSyncTimer)
+  cursorSyncTimer = window.setTimeout(() => {
+    cursorSyncTimer = null
+    const idx = blockIndexAtCursor()
+    if (idx >= 0 && idx !== lastCursorBlock) {
+      lastCursorBlock = idx
+      scrollPreviewToBlock(idx)
+    }
+  }, 260) // previewDebounce(150) + 余量
 }
 
 function onPreviewClick(e: MouseEvent) {
