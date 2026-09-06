@@ -1,8 +1,6 @@
 <script setup lang="ts">
-// 双模式 Markdown 编辑器（bytemd 内核，CodeMirror + gfm 语法高亮）
-// 视图模式：
-//  - 默认模式：左右分屏——左侧编辑源码（可写）、右侧实时渲染预览（自动渲染，近似 Typora 工作流）
-//  - 源代码模式：全宽单栏 Markdown 源码编辑，语法高亮，颜色随明暗主题切换
+// 分屏 Markdown 编辑器（bytemd 内核，CodeMirror + gfm 语法高亮）
+// 左侧编辑源码（可写）、右侧实时渲染预览，光标跟随（编辑处自动对齐预览）
 // 特性：中文界面、右键菜单插入语法、图片上传、iframe/内联样式白名单直通
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Editor, getProcessor } from 'bytemd'
@@ -13,9 +11,6 @@ import 'katex/dist/katex.min.css'
 
 const props = defineProps<{ modelValue: string }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
-
-// 视图模式：default = 分屏（编辑+实时预览），source = 全宽源码高亮
-const viewMode = ref<'default' | 'source'>('default')
 
 const el = ref<HTMLDivElement | null>(null)
 // bytemd 的 Editor 为 Svelte 组件，TS 类型不完整，运行时方法 $on/$set/$destroy 均可用（Svelte 3 无 $get）
@@ -63,26 +58,6 @@ function getProcessorInstance() {
     })
   }
   return processor
-}
-
-// 切换视图模式：源代码模式隐藏预览、编辑区全宽（CSS 控制），再让 CodeMirror 重排
-function switchMode(mode: 'default' | 'source') {
-  viewMode.value = mode
-  if (mode === 'default') {
-    // 回到分屏模式：重新对齐一次预览到光标位置
-    lastCursorBlock = -1
-    setTimeout(() => {
-      const idx = blockIndexAtCursor()
-      if (idx >= 0) {
-        lastCursorBlock = idx
-        scrollPreviewToBlock(idx)
-      }
-      cm?.refresh()
-    }, 80)
-  } else {
-    // 等 CSS 生效后再刷新 CodeMirror 布局（宽度变化时行重排）
-    setTimeout(() => cm?.refresh(), 60)
-  }
 }
 
 // ── 点击预览 → 光标跳到源码对应块（在预览区也能写）──
@@ -158,7 +133,6 @@ function scrollPreviewToBlock(idx: number) {
 }
 
 function onCursorActivity() {
-  if (viewMode.value !== 'default') return // 源码单栏模式没有预览
   if (cursorSyncTimer !== null) window.clearTimeout(cursorSyncTimer)
   cursorSyncTimer = window.setTimeout(() => {
     cursorSyncTimer = null
@@ -184,7 +158,7 @@ function onCursorActivity() {
 
 function onEditorChange() {
   // 内容变化后预览有 150ms 防抖渲染，等渲染完再校正一次光标位置
-  if (viewMode.value !== 'default' || !cm) return
+  if (!cm) return
   if (cursorSyncTimer !== null) window.clearTimeout(cursorSyncTimer)
   cursorSyncTimer = window.setTimeout(() => {
     cursorSyncTimer = null
@@ -371,32 +345,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <!-- 视图模式切换：默认（分屏实时渲染） / 源代码（全宽 Markdown 高亮） -->
-  <div class="md-mode-switch">
-    <button
-      type="button"
-      :class="{ active: viewMode === 'default' }"
-      @click="switchMode('default')"
-    >
-      <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M1 3.5A1.5 1.5 0 0 1 2.5 2h11A1.5 1.5 0 0 1 15 3.5v9A1.5 1.5 0 0 1 13.5 14h-11A1.5 1.5 0 0 1 1 12.5v-9zM2.5 3a.5.5 0 0 0-.5.5v9a.5.5 0 0 0 .5.5h11a.5.5 0 0 0 .5-.5v-9a.5.5 0 0 0-.5-.5h-11zM4 5h5v1H4V5zm0 2h8v1H4V7zm0 2h5v1H4V9z" /></svg>
-      默认模式
-      <span class="md-mode-sub">编辑即渲染</span>
-    </button>
-    <button
-      type="button"
-      :class="{ active: viewMode === 'source' }"
-      @click="switchMode('source')"
-    >
-      <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M4.72 5.78a.75.75 0 0 1 0 1.06L2.56 9l2.16 2.16a.75.75 0 1 1-1.06 1.06L.97 9.53a.75.75 0 0 1 0-1.06l2.69-2.69a.75.75 0 0 1 1.06 0zm6.56 0a.75.75 0 0 1 1.06 0l2.69 2.69a.75.75 0 0 1 0 1.06l-2.69 2.69a.75.75 0 0 1-1.06-1.06L13.44 9l-2.16-2.16a.75.75 0 0 1 0-1.06zM9.35 1.98a.75.75 0 0 1 .42.96l-3 8a.75.75 0 0 1-1.38-.58l3-8a.75.75 0 0 1 .96-.42z" /></svg>
-      源代码模式
-    </button>
-  </div>
-
-  <div
-    ref="el"
-    class="bytemd-wrap"
-    :class="{ 'source-mode': viewMode === 'source' }"
-  ></div>
+  <div ref="el" class="bytemd-wrap"></div>
 
   <!-- 右键菜单（挂到 body 避免被裁剪） -->
   <Teleport to="body">
@@ -463,47 +412,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-/* ── 模式切换栏 ── */
-.md-mode-switch {
-  display: flex;
-  gap: 6px;
-  margin-bottom: 10px;
-}
-
-.md-mode-switch button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 14px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-soft);
-  color: var(--text-2);
-  font-size: 13px;
-  font-weight: 500;
-  font-family: inherit;
-  cursor: pointer;
-  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
-}
-
-.md-mode-switch button:hover {
-  border-color: var(--brand);
-  color: var(--text);
-}
-
-.md-mode-switch button.active {
-  background: var(--brand);
-  border-color: var(--brand);
-  color: var(--btn-text);
-}
-
-.md-mode-sub {
-  font-weight: 400;
-  font-size: 11.5px;
-  opacity: 0.75;
-  margin-left: 1px;
-}
-
 /* ── 编辑区 ── */
 .bytemd-wrap {
   /* 编辑区高度：视口 70% */
@@ -514,15 +422,5 @@ onBeforeUnmount(() => {
 .bytemd-wrap :deep(.bytemd) {
   height: 100%;
   border-radius: 10px;
-}
-
-/* 源代码模式：隐藏预览、编辑区占满全宽 */
-.bytemd-wrap.source-mode :deep(.bytemd-preview) {
-  display: none !important;
-}
-
-.bytemd-wrap.source-mode :deep(.bytemd-editor) {
-  width: 100% !important;
-  border-right: none !important;
 }
 </style>
