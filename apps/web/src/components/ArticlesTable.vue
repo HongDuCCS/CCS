@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { api } from '@/api'
 import type { ArticleListItem } from '@/types'
 import { CATEGORY_LABELS } from '@/types'
@@ -11,6 +11,24 @@ const loading = ref(true)
 const error = ref('')
 const notice = ref('')
 const busy = ref<number | null>(null)
+
+// ── 筛选 props（可选：不传 = 不过滤，AdminArticlesView 等其它引用方不受影响） ──
+const props = withDefaults(
+  defineProps<{
+    categories?: string[] | null
+    statuses?: string[] | null
+  }>(),
+  { categories: null, statuses: null },
+)
+
+// 核心过滤逻辑：分类之间/状态之间是“或”，分类与状态之间是“且”
+const filtered = computed(() =>
+  items.value.filter(
+    (a) =>
+      (!props.categories || props.categories.includes(a.category)) &&
+      (!props.statuses || props.statuses.includes(a.status)),
+  ),
+)
 
 async function load() {
   loading.value = true
@@ -125,6 +143,7 @@ onBeforeUnmount(() => {
 
     <div v-if="loading" class="loading"><span class="spinner"></span></div>
     <div v-else-if="!items.length" class="empty">还没有文章</div>
+    <div v-else-if="!filtered.length" class="empty">没有符合筛选条件的文章</div>
 
     <div v-else class="card table-wrap" style="padding: 12px">
       <table class="table">
@@ -139,7 +158,7 @@ onBeforeUnmount(() => {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="a in items" :key="a.id">
+          <tr v-for="a in filtered" :key="a.id">
             <td style="max-width: 260px">
               <router-link :to="`/article/${a.id}`" style="font-weight: 600">{{ a.title }}</router-link>
             </td>
