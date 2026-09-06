@@ -271,7 +271,8 @@ function fmtDate(iso: string | null) {
 
 .hero-card {
   position: relative;
-  height: 360px;
+  /* 用 min-height：grid 行高由较高的一列决定，主头条会自动拉伸到与次头条列同高 */
+  min-height: 360px;
   border-radius: 18px;
   overflow: hidden;
   cursor: pointer;
@@ -322,13 +323,13 @@ function fmtDate(iso: string | null) {
 
 @media (max-width: 900px) {
   .hero-card {
-    height: 300px;
+    min-height: 300px;
   }
 }
 
 @media (max-width: 480px) {
   .hero-card {
-    height: 260px;
+    min-height: 260px;
   }
 }
 
@@ -420,22 +421,34 @@ function fmtDate(iso: string | null) {
   display: flex;
   flex-direction: column;
   gap: 18px;
+  /* 多余空间分到卡片之间：第一张贴顶、最后一张贴底，与主头条底部齐平 */
+  justify-content: space-between;
 }
 
 @media (max-width: 900px) {
   .secondary-col {
     flex-direction: row;
+    /* 横排时卡片保持内容高度，不被列高拉伸 */
+    align-items: flex-start;
+  }
+
+  .secondary-card {
+    flex: 1; /* 横排：三等分宽度 */
   }
 }
 
 @media (max-width: 640px) {
   .secondary-col {
     flex-direction: column;
+    align-items: stretch;
+  }
+
+  .secondary-card {
+    flex: none; /* 竖排：恢复内容高度，避免被撑满 */
   }
 }
 
 .secondary-card {
-  flex: 1;
   display: flex;
   gap: 14px;
   background: var(--card);
