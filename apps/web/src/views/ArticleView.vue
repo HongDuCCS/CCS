@@ -5,11 +5,13 @@ import { api } from '@/api'
 import type { Article } from '@/types'
 import { CATEGORY_LABELS } from '@/types'
 import { useAuthStore } from '@/stores/auth'
+import { useReadingStore } from '@/stores/reading'
 import Icon from '@/components/Icon.vue'
 import MarkdownViewer from '@/components/MarkdownViewer.vue'
 
 const route = useRoute()
 const auth = useAuthStore()
+const reading = useReadingStore()
 const router = useRouter()
 const article = ref<Article | null>(null)
 const loading = ref(true)
@@ -34,6 +36,7 @@ const commentsModal = ref(false)
 function openComments() {
   commentsModal.value = true
   commentError.value = ''
+  loadComments()
 }
 
 function onCommentsKeydown(e: KeyboardEvent) {
@@ -363,17 +366,30 @@ watch(
     activeToc.value = -1
     tocObserver?.disconnect()
     tocObserver = null
+    // 同步文章标题给全局导航栏阅读条
+    reading.setTitle(article.value.title)
     nextTick(() => initTocObserver())
   },
 )
 
+// 导航栏阅读条「评论」按钮 → 打开本页评论弹窗
+function onReadingComments() {
+  openComments()
+}
+
+onMounted(() => {
+  window.addEventListener('ccs:open-comments', onReadingComments)
+})
+
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
   window.removeEventListener('scroll', onTocScroll)
+  window.removeEventListener('ccs:open-comments', onReadingComments)
   tocObserver?.disconnect()
   tocObserver = null
   if (tocScanTimer !== null) window.clearTimeout(tocScanTimer)
   if (tocScrollRaf) cancelAnimationFrame(tocScrollRaf)
+  reading.clear()
 })
 
 function fmtDate(iso: string | null) {

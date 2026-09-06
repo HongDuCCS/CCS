@@ -28,6 +28,12 @@ const ICONS: Record<string, string[]> = {
   chevronDown: ['m6 9 6 6 6-6'],
   chevronLeft: ['m15 18-6-6 6-6'],
   chevronRight: ['m9 18 6-6-6-6'],
+  arrowUp: ['M12 19V5', 'm5 12 7-7 7 7'],
+  message: [
+    'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z',
+    'M8 9h8',
+    'M8 13h5',
+  ],
   download: ['M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4', 'M7 10l5 5 5-5', 'M12 15V3'],
   plus: ['M12 5v14', 'M5 12h14'],
   minus: ['M5 12h14'],

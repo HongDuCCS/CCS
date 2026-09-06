@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useThemeStore } from '@/stores/theme'
+import { useReadingStore } from '@/stores/reading'
 import { api } from '@/api'
 import SearchDialog from '@/components/SearchDialog.vue'
 import Icon from '@/components/Icon.vue'
@@ -11,6 +12,7 @@ import { CATEGORY_LABELS } from '@/types'
 const route = useRoute()
 const auth = useAuthStore()
 const theme = useThemeStore()
+const reading = useReadingStore()
 const router = useRouter()
 const searchOpen = ref(false)
 const userMenuOpen = ref(false)
@@ -116,14 +118,43 @@ function onDocClick(e: MouseEvent) {
   }
 }
 
+// 文章页阅读条：滚动超过阈值后，导航栏下浮现「标题 + 评论 + 回到顶部」
+const pageScrolled = ref(false)
+const readingBarVisible = computed(
+  () => route.name === 'article' && pageScrolled.value && reading.title !== '',
+)
+
+function onPageScroll() {
+  pageScrolled.value = window.scrollY > 160
+}
+
+function backToTop() {
+  window.scrollTo({ top: 0, behavior: 'smooth' })
+}
+
+// 通知详情页打开评论弹窗（由 ArticleView 监听）
+function openArticleComments() {
+  window.dispatchEvent(new CustomEvent('ccs:open-comments'))
+}
+
+// 离开文章页时清掉阅读上下文
+watch(
+  () => route.name,
+  (name) => {
+    if (name !== 'article') reading.clear()
+  },
+)
+
 onMounted(() => {
   window.addEventListener('keydown', onKeydown)
   document.addEventListener('click', onDocClick)
+  window.addEventListener('scroll', onPageScroll, { passive: true })
   clockTimer = setInterval(() => (now.value = new Date()), 1000)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
   document.removeEventListener('click', onDocClick)
+  window.removeEventListener('scroll', onPageScroll)
   if (clockTimer) clearInterval(clockTimer)
   if (unreadTimer) clearInterval(unreadTimer)
 })
@@ -252,6 +283,25 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </div>
+
+      <!-- 文章阅读条：文章页滚动后浮现——标题 + 评论 + 回到顶部 -->
+      <transition name="readbar">
+        <div v-if="readingBarVisible" class="reading-bar">
+          <div class="reading-inner">
+            <span class="reading-title" :title="reading.title">{{ reading.title }}</span>
+            <div class="reading-actions">
+              <button class="reading-btn" type="button" title="评论" @click="openArticleComments">
+                <Icon name="message" :size="14" />
+                评论
+              </button>
+              <button class="reading-btn" type="button" title="回到顶部" @click="backToTop">
+                <Icon name="arrowUp" :size="14" />
+                回到顶部
+              </button>
+            </div>
+          </div>
+        </div>
+      </transition>
     </div>
 
   <main class="site-main">
@@ -432,6 +482,81 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 12px;
   height: 48px;
+}
+
+/* ── 文章阅读条（滚动后导航下方浮现：标题 + 评论 + 回到顶部）── */
+.reading-bar {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 49;
+  background: var(--navy-light);
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 10px 24px rgba(10, 16, 30, 0.18);
+}
+
+.reading-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: 44px;
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 0 20px;
+}
+
+.reading-title {
+  flex: 1;
+  min-width: 0;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.reading-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.reading-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: transparent;
+  color: #e6edfb;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.reading-btn:hover {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+}
+
+/* 阅读条出入场动画 */
+.readbar-enter-active,
+.readbar-leave-active {
+  transition: transform 0.22s ease, opacity 0.22s ease;
+}
+
+.readbar-enter-from,
+.readbar-leave-to {
+  transform: translateY(-8px);
+  opacity: 0;
 }
 
 .nav {
