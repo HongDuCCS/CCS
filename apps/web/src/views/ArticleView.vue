@@ -2,11 +2,11 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '@/api'
-import { renderMarkdown } from '@/markdown'
 import type { Article } from '@/types'
 import { CATEGORY_LABELS } from '@/types'
 import { useAuthStore } from '@/stores/auth'
 import Icon from '@/components/Icon.vue'
+import MarkdownViewer from '@/components/MarkdownViewer.vue'
 
 const route = useRoute()
 const auth = useAuthStore()
@@ -153,7 +153,8 @@ onBeforeUnmount(() => {
   if (rafId !== null) cancelAnimationFrame(rafId)
 })
 
-const contentHtml = computed(() => (article.value ? renderMarkdown(article.value.content) : ''))
+// 正文渲染：改用与编辑器同内核的 MarkdownViewer（KaTeX/代码高亮等与编辑预览完全一致）
+const contentHtml = computed(() => (article.value ? article.value.content : ''))
 
 // 修改文章：作者本人或管理员可见
 const canEdit = computed(
@@ -389,10 +390,11 @@ function fmtTime(iso: string) {
         <h1 class="title">{{ article.title }}</h1>
         <div
           ref="contentRef"
-          class="content md-body"
-          v-html="contentHtml"
+          class="content"
           @click="onContentClick"
-        ></div>
+        >
+          <MarkdownViewer v-if="contentHtml" :content="contentHtml" />
+        </div>
         <div class="foot muted">
           <router-link to="/">← 返回首页</router-link>
         </div>

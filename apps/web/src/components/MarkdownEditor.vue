@@ -6,11 +6,8 @@
 // 特性：中文界面、右键菜单插入语法、图片上传、iframe/内联样式白名单直通
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Editor, getProcessor } from 'bytemd'
-import gfm from '@bytemd/plugin-gfm'
-import highlight from '@bytemd/plugin-highlight'
-import math from '@bytemd/plugin-math'
 import zh_Hans from 'bytemd/locales/zh_Hans.json'
-import { extendSanitizeSchema } from '@/utils/sanitize'
+import { createMarkdownPlugins, getSanitize } from '@/markdown/config'
 import 'bytemd/dist/index.css'
 import 'katex/dist/katex.min.css'
 
@@ -33,10 +30,9 @@ let processor: any = null
 // ── 右键菜单状态 ──
 const ctxMenu = ref<{ visible: boolean; x: number; y: number }>({ visible: false, x: 0, y: 0 })
 
+// 与详情页共用同一份插件配置（含 viewerEffect：KaTeX/代码高亮）
 const plugins = [
-  gfm(),
-  highlight(),
-  math(),
+  ...createMarkdownPlugins(),
   {
     // 桥接插件：暴露 CodeMirror 实例与根元素
     editorEffect(ctx: any) {
@@ -53,8 +49,8 @@ const plugins = [
 function getProcessorInstance() {
   if (!processor) {
     processor = getProcessor({
-      plugins: [gfm(), highlight(), math()],
-      sanitize: extendSanitizeSchema,
+      plugins: createMarkdownPlugins(),
+      sanitize: getSanitize(),
     })
   }
   return processor
@@ -203,7 +199,7 @@ onMounted(() => {
       mode: 'split', // 分屏：左侧源码、右侧实时预览
       previewDebounce: 150,
       plugins,
-      sanitize: extendSanitizeSchema,
+      sanitize: getSanitize(),
       // 中文界面，Write 标签显示为「代码」，字数标签显示为「词数」
       locale: { ...zh_Hans, write: '代码', words: '词数' },
       // 图片上传：本地上传（选择文件/拖拽/粘贴均走这里）
@@ -234,6 +230,8 @@ onMounted(() => {
   rootEl = el.value.querySelector('.bytemd') as HTMLElement | null
   if (rootEl) {
     previewBody = rootEl.querySelector('.bytemd-preview .markdown-body') as HTMLElement | null
+    // 复用详情页同一套 .md-body 排版样式（预览与文章正文观感一致）
+    previewBody?.classList.add('md-body')
     rootEl.addEventListener('click', onPreviewClick)
     rootEl.addEventListener('contextmenu', onContextMenu)
   }

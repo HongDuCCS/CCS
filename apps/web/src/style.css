@@ -535,13 +535,20 @@ table.table {
 }
 
 .md-body pre {
-  background: #0f172a;
-  color: #e2e8f0;
+  background: #f2f4f8;
+  color: #24292f;
   padding: 14px 16px;
   border-radius: 10px;
+  border: 1px solid var(--border);
   overflow-x: auto;
   margin: 0.9em 0;
   line-height: 1.6;
+}
+
+html.dark .md-body pre {
+  background: #0d1117;
+  border-color: #1c2431;
+  color: #e6edf3;
 }
 
 .md-body pre code {
