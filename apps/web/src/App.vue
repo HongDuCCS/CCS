@@ -81,8 +81,17 @@ async function handleLogout() {
   router.push('/')
 }
 
+const searchBtn = ref<HTMLButtonElement | null>(null)
+const searchOrigin = ref<{ x: number; y: number } | null>(null)
+
 function openSearch() {
   menuOpen.value = false
+  // 记录右上角搜索框中心点（视口坐标），供搜索面板做缩放动画原点
+  const el = searchBtn.value
+  if (el) {
+    const r = el.getBoundingClientRect()
+    searchOrigin.value = { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+  }
   searchOpen.value = true
 }
 
@@ -135,7 +144,7 @@ onBeforeUnmount(() => {
 
         <div class="masthead-right">
           <span class="masthead-clock">{{ clockText }}</span>
-          <button class="fake-search" type="button" title="搜索（Ctrl+K）" @click="openSearch">
+          <button ref="searchBtn" class="fake-search" type="button" title="搜索（Ctrl+K）" @click="openSearch">
             <Icon name="search" :size="16" class="fake-search-icon" />
             <span class="fake-search-text">搜索文章、用户…</span>
             <kbd class="fake-search-kbd">Ctrl K</kbd>
@@ -297,7 +306,7 @@ onBeforeUnmount(() => {
     </router-view>
   </main>
 
-  <SearchDialog :open="searchOpen" @close="searchOpen = false" />
+  <SearchDialog :open="searchOpen" :origin="searchOrigin" @close="searchOpen = false" />
 
   <footer class="site-footer">
     <div class="container">

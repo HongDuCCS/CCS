@@ -6,8 +6,28 @@ import type { ArticleListItem, UserSearchItem } from '@/types'
 import { CATEGORY_LABELS } from '@/types'
 import Icon from '@/components/Icon.vue'
 
-const props = defineProps<{ open: boolean }>()
+const props = defineProps<{ open: boolean; origin?: { x: number; y: number } | null }>()
 const emit = defineEmits<{ close: [] }>()
+
+// ── 打开动画：面板从右上角搜索框位置缩放展开 ──
+const panel = ref<HTMLElement | null>(null)
+const originStyle = ref<{ transformOrigin: string }>({ transformOrigin: '50% 0' })
+
+// transform-origin 是相对面板自身盒子的坐标：
+// 用搜索框的视口坐标减去面板“未变形时”的布局位置。
+// 注意用 offsetLeft/offsetTop（不受 transform 影响），
+// 不能用 getBoundingClientRect（此时面板带着 scale 变形，坐标是错的）
+function updateOrigin() {
+  const el = panel.value
+  if (!el || !props.origin) return
+  const parent = el.offsetParent as HTMLElement | null
+  const base = parent ? parent.getBoundingClientRect() : { left: 0, top: 0 }
+  const left = base.left + el.offsetLeft
+  const top = base.top + el.offsetTop
+  originStyle.value = {
+    transformOrigin: `${props.origin.x - left}px ${props.origin.y - top}px`,
+  }
+}
 
 const router = useRouter()
 const input = ref<HTMLInputElement | null>(null)
@@ -30,6 +50,7 @@ watch(
       activeIndex.value = 0
       await nextTick()
       input.value?.focus()
+      updateOrigin()
     }
   },
 )
@@ -124,8 +145,10 @@ onMounted(() => input.value?.focus())
 
 <template>
   <teleport to="body">
-    <div v-if="open" class="search-mask" @click.self="emit('close')">
-      <div class="search-panel">
+    <transition name="mask">
+      <div v-if="open" class="search-mask" @click.self="emit('close')">
+        <transition name="zoom">
+          <div v-if="open" ref="panel" class="search-panel" :style="originStyle">
         <div class="search-input-wrap">
           <Icon name="search" :size="17" class="search-icon" />
           <input
@@ -205,8 +228,10 @@ onMounted(() => input.value?.focus())
             </li>
           </ul>
         </div>
+          </div>
+        </transition>
       </div>
-    </div>
+    </transition>
   </teleport>
 </template>
 
@@ -368,5 +393,30 @@ onMounted(() => input.value?.focus())
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ── 打开动画：面板从右上角搜索框位置缩放展开 ── */
+.mask-enter-active,
+.mask-leave-active {
+  transition: opacity 0.25s ease;
+}
+
+.mask-enter-from,
+.mask-leave-to {
+  opacity: 0;
+}
+
+.zoom-enter-active {
+  transition: transform 0.34s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.28s ease;
+}
+
+.zoom-leave-active {
+  transition: transform 0.2s cubic-bezier(0.5, 0, 0.75, 0.4), opacity 0.16s ease;
+}
+
+.zoom-enter-from,
+.zoom-leave-to {
+  transform: scale(0.12);
+  opacity: 0;
 }
 </style>
