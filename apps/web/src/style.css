@@ -535,13 +535,20 @@ table.table {
 }
 
 .md-body pre {
-  background: #0f172a;
-  color: #e2e8f0;
+  background: #f2f4f8;
+  color: #24292f;
   padding: 14px 16px;
   border-radius: 10px;
+  border: 1px solid var(--border);
   overflow-x: auto;
   margin: 0.9em 0;
   line-height: 1.6;
+}
+
+html.dark .md-body pre {
+  background: #0d1117;
+  border-color: #1c2431;
+  color: #e6edf3;
 }
 
 .md-body pre code {
@@ -989,4 +996,108 @@ html.dark .bytemd-status {
   height: 1px;
   background: var(--border);
   margin: 8px 4px;
+}
+
+/* ── 编辑器 Markdown 语法高亮配色（覆盖 CodeMirror 默认色）── */
+/* 亮色主题：GitHub 风格 */
+.bytemd .cm-s-default .cm-header {
+  color: #0969da;
+}
+
+/* Markdown 标记符（#、*、`、> 等）弱化 */
+.bytemd .cm-s-default .cm-formatting {
+  color: #9aa0a6;
+  font-weight: 400;
+}
+
+.bytemd .cm-s-default .cm-strong {
+  color: inherit;
+}
+
+.bytemd .cm-s-default .cm-em {
+  color: inherit;
+}
+
+.bytemd .cm-s-default .cm-quote {
+  color: #116329;
+}
+
+.bytemd .cm-s-default .cm-comment {
+  color: #cf222e;
+}
+
+.bytemd .cm-s-default .cm-string,
+.bytemd .cm-s-default .cm-url {
+  color: #0a3069;
+}
+
+.bytemd .cm-s-default .cm-link {
+  color: #0969da;
+}
+
+.bytemd .cm-s-default .cm-hr {
+  color: #8b949e;
+}
+
+.bytemd .cm-s-default .cm-tag {
+  color: #116329;
+}
+
+.bytemd .cm-s-default .cm-attribute {
+  color: #953800;
+}
+
+.bytemd .cm-s-default .cm-meta {
+  color: #57606a;
+}
+
+/* 暗色主题：GitHub Dark 风格 */
+html.dark .bytemd .cm-s-default .cm-header {
+  color: #79c0ff;
+}
+
+html.dark .bytemd .cm-s-default .cm-formatting {
+  color: #6e7681;
+  font-weight: 400;
+}
+
+html.dark .bytemd .cm-s-default .cm-strong {
+  color: inherit;
+}
+
+html.dark .bytemd .cm-s-default .cm-em {
+  color: inherit;
+}
+
+html.dark .bytemd .cm-s-default .cm-quote {
+  color: #7ee787;
+}
+
+html.dark .bytemd .cm-s-default .cm-comment {
+  color: #ff7b72;
+}
+
+html.dark .bytemd .cm-s-default .cm-string,
+html.dark .bytemd .cm-s-default .cm-url {
+  color: #a5d6ff;
+}
+
+html.dark .bytemd .cm-s-default .cm-link {
+  color: #58a6ff;
+}
+
+html.dark .bytemd .cm-s-default .cm-hr {
+  color: #484f58;
+}
+
+html.dark .bytemd .cm-s-default .cm-tag {
+  color: #7ee787;
+}
+
+html.dark .bytemd .cm-s-default .cm-attribute {
+  color: #ffa657;
+}
+
+html.dark .bytemd .cm-s-default .cm-meta {
+  color: #8b949e;
 }

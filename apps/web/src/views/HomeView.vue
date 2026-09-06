@@ -29,7 +29,7 @@ const latestLoading = ref(true)
 const articles = reactive<Record<string, ArticleListItem[]>>({})
 
 const headline = computed(() => latest.value[0] ?? null)
-const secondary = computed(() => latest.value.slice(1, 3))
+const secondary = computed(() => latest.value.slice(1, 4))
 
 async function loadSection(key: string) {
   try {

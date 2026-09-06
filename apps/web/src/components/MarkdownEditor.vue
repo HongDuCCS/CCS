@@ -1,18 +1,11 @@
 <script setup lang="ts">
-// 分屏 Markdown 编辑器（bytemd）：左侧编辑源码、右侧实时预览
-// 特性：
-//  - 中文界面（zh_Hans locale，Write 显示为「代码」）
-//  - 强制分屏模式，预览实时渲染
-//  - 点击预览内容 → 光标跳到源码对应位置（在预览区也能写）
-//  - 右键菜单插入 Markdown 语法（标题/格式/段落/链接/公式/视频嵌入等）
-//  - 图片上传：选择文件/拖拽/粘贴
+// 分屏 Markdown 编辑器（bytemd 内核，CodeMirror + gfm 语法高亮）
+// 左侧编辑源码（可写）、右侧实时渲染预览，光标跟随（编辑处自动对齐预览）
+// 特性：中文界面、右键菜单插入语法、图片上传、iframe/内联样式白名单直通
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Editor, getProcessor } from 'bytemd'
-import gfm from '@bytemd/plugin-gfm'
-import highlight from '@bytemd/plugin-highlight'
-import math from '@bytemd/plugin-math'
 import zh_Hans from 'bytemd/locales/zh_Hans.json'
-import { extendSanitizeSchema } from '@/utils/sanitize'
+import { createMarkdownPlugins, getSanitize } from '@/markdown/config'
 import 'bytemd/dist/index.css'
 import 'katex/dist/katex.min.css'
 
@@ -23,7 +16,7 @@ const el = ref<HTMLDivElement | null>(null)
 // bytemd 的 Editor 为 Svelte 组件，TS 类型不完整，运行时方法 $on/$set/$destroy 均可用（Svelte 3 无 $get）
 let editor: any = null
 let currentValue = props.modelValue
-// CodeMirror 实例（编辑器内核：右键插入、光标定位）
+// CodeMirror 实例（编辑器内核：右键插入、光标定位、刷新布局）
 let cm: any = null
 let rootEl: HTMLElement | null = null
 let previewBody: HTMLElement | null = null
@@ -32,16 +25,24 @@ let processor: any = null
 // ── 右键菜单状态 ──
 const ctxMenu = ref<{ visible: boolean; x: number; y: number }>({ visible: false, x: 0, y: 0 })
 
+// 与详情页共用同一份插件配置（含 viewerEffect：KaTeX/代码高亮）
 const plugins = [
-  gfm(),
-  highlight(),
-  math(),
+  ...createMarkdownPlugins(),
   {
     // 桥接插件：暴露 CodeMirror 实例与根元素
     editorEffect(ctx: any) {
       cm = ctx.editor
       rootEl = ctx.root
+      // 光标跟随：移动光标 / 内容变化时同步预览滚动
+      cm.on('cursorActivity', onCursorActivity)
+      cm.on('change', onEditorChange)
       return () => {
+        try {
+          cm?.off('cursorActivity', onCursorActivity)
+          cm?.off('change', onEditorChange)
+        } catch {
+          /* 实例已销毁则忽略 */
+        }
         cm = null
         rootEl = null
       }
@@ -52,8 +53,8 @@ const plugins = [
 function getProcessorInstance() {
   if (!processor) {
     processor = getProcessor({
-      plugins: [gfm(), highlight(), math()],
-      sanitize: extendSanitizeSchema,
+      plugins: createMarkdownPlugins(),
+      sanitize: getSanitize(),
     })
   }
   return processor
@@ -83,6 +84,90 @@ function jumpToSource(e: MouseEvent) {
   } catch {
     /* 解析异常忽略 */
   }
+}
+
+// ── 光标跟随：源码光标移动/编辑时，预览滚动到对应块（Typora 式）──
+let cursorSyncTimer: number | null = null
+let lastCursorBlock = -1
+
+// 解析 hast，返回光标行所属的顶层块索引；找不到返回 -1
+function blockIndexAtCursor(): number {
+  if (!cm) return -1
+  const cursorLine = cm.getCursor().line // 0-based
+  let elements: any[] = []
+  try {
+    const file = getProcessorInstance().processSync(cm.getValue())
+    elements = (file.result?.children ?? []).filter((v: any) => v.type === 'element')
+  } catch {
+    return -1
+  }
+  let idx = -1
+  for (let i = 0; i < elements.length; i++) {
+    const p = elements[i]?.position
+    if (!p?.start?.line) continue
+    // remark 行号为 1-based：光标行落在块范围内则记录，超出后停止
+    if (p.start.line - 1 <= cursorLine) idx = i
+    else break
+  }
+  return idx
+}
+
+// 将预览滚动到第 idx 个顶层块（若该块不在可视区内则滚动到其顶部）
+// 注意：bytemd 自带滚动同步（preview scroll → editor scroll），平滑滚动会多次触发、
+// 反复带动编辑区；这里用一次性定位，避免抖动
+function scrollPreviewToBlock(idx: number) {
+  if (!previewBody) return
+  const scrollBox = previewBody.parentElement // .bytemd-preview（滚动容器）
+  if (!scrollBox) return
+  const blocks = Array.from(previewBody.children).filter((n) => n instanceof HTMLElement)
+  if (idx < 0 || idx >= blocks.length) return
+  const target = blocks[idx] as HTMLElement
+  const boxRect = scrollBox.getBoundingClientRect()
+  const tRect = target.getBoundingClientRect()
+  // 目标块顶部相对滚动容器的内容坐标
+  const relTop = tRect.top - boxRect.top + scrollBox.scrollTop
+  const top = relTop - 10
+  if (Math.abs(scrollBox.scrollTop - top) > 4) {
+    scrollBox.scrollTop = top
+  }
+}
+
+function onCursorActivity() {
+  if (cursorSyncTimer !== null) window.clearTimeout(cursorSyncTimer)
+  cursorSyncTimer = window.setTimeout(() => {
+    cursorSyncTimer = null
+    if (!cm) return
+    const idx = blockIndexAtCursor()
+    if (idx < 0) return
+    if (idx !== lastCursorBlock) {
+      lastCursorBlock = idx
+      scrollPreviewToBlock(idx)
+      return
+    }
+    // 同一块内（如长块中间编辑）：仅在整块完全滚出视野时拉回一次
+    const scrollBox = previewBody?.parentElement
+    const block = previewBody?.children[idx] as HTMLElement | undefined
+    if (scrollBox && block) {
+      const bRect = scrollBox.getBoundingClientRect()
+      const elRect = block.getBoundingClientRect()
+      const intersects = elRect.bottom > bRect.top && elRect.top < bRect.bottom
+      if (!intersects) scrollPreviewToBlock(idx)
+    }
+  }, 90) // 轻微防抖，避免输入时高频触发
+}
+
+function onEditorChange() {
+  // 内容变化后预览有 150ms 防抖渲染，等渲染完再校正一次光标位置
+  if (!cm) return
+  if (cursorSyncTimer !== null) window.clearTimeout(cursorSyncTimer)
+  cursorSyncTimer = window.setTimeout(() => {
+    cursorSyncTimer = null
+    const idx = blockIndexAtCursor()
+    if (idx >= 0 && idx !== lastCursorBlock) {
+      lastCursorBlock = idx
+      scrollPreviewToBlock(idx)
+    }
+  }, 260) // previewDebounce(150) + 余量
 }
 
 function onPreviewClick(e: MouseEvent) {
@@ -195,7 +280,7 @@ onMounted(() => {
       mode: 'split', // 分屏：左侧源码、右侧实时预览
       previewDebounce: 150,
       plugins,
-      sanitize: extendSanitizeSchema,
+      sanitize: getSanitize(),
       // 中文界面，Write 标签显示为「代码」，字数标签显示为「词数」
       locale: { ...zh_Hans, write: '代码', words: '词数' },
       // 图片上传：本地上传（选择文件/拖拽/粘贴均走这里）
@@ -226,6 +311,8 @@ onMounted(() => {
   rootEl = el.value.querySelector('.bytemd') as HTMLElement | null
   if (rootEl) {
     previewBody = rootEl.querySelector('.bytemd-preview .markdown-body') as HTMLElement | null
+    // 复用详情页同一套 .md-body 排版样式（预览与文章正文观感一致）
+    previewBody?.classList.add('md-body')
     rootEl.addEventListener('click', onPreviewClick)
     rootEl.addEventListener('contextmenu', onContextMenu)
   }
@@ -325,6 +412,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+/* ── 编辑区 ── */
 .bytemd-wrap {
   /* 编辑区高度：视口 70% */
   height: 70vh;

@@ -256,7 +256,7 @@ function fmtDate(iso: string) {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13.5px;
+  font-size: 12px;
   color: var(--text-2);
   padding: 5px 0;
   word-break: break-all;
