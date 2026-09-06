@@ -402,7 +402,7 @@ function fmtTime(iso: string) {
     <div v-if="loading" class="loading"><span class="spinner"></span></div>
     <div v-else-if="error" class="alert alert-error">{{ error }}</div>
 
-    <div v-else-if="article" class="article-layout">
+    <div v-else-if="article" class="article-layout" :class="{ 'layout-no-toc': !tocItems.length }">
       <!-- 左栏：个人信息 + 文章概括 -->
       <aside class="side side-left">
         <div class="card author-card">
@@ -463,48 +463,8 @@ function fmtTime(iso: string) {
           </div>
           <p v-if="article.summary" class="info-summary">{{ article.summary }}</p>
         </div>
-      </aside>
 
-      <!-- 中栏：正文（居中） -->
-      <main class="main">
-        <h1 class="title">{{ article.title }}</h1>
-        <div
-          ref="contentRef"
-          class="content"
-          @click="onContentClick"
-        >
-          <MarkdownViewer v-if="contentHtml" :content="contentHtml" />
-        </div>
-        <div class="foot muted">
-          <router-link to="/">← 返回首页</router-link>
-        </div>
-      </main>
-
-      <!-- 右栏：大纲 + 评论入口/文章操作 -->
-      <aside class="side side-right">
-        <!-- 大纲（正文有标题时显示） -->
-        <div v-if="tocItems.length" class="card toc-card">
-          <h2 class="info-title">
-            <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true" style="vertical-align: -2px; margin-right: 6px"><path d="M1.5 2.75a.75.75 0 0 1 .75-.75h12.5a.75.75 0 0 1 0 1.5H2.25a.75.75 0 0 1-.75-.75zM1.5 8a.75.75 0 0 1 .75-.75h12.5a.75.75 0 0 1 0 1.5H2.25A.75.75 0 0 1 1.5 8zm0 5.25a.75.75 0 0 1 .75-.75h12.5a.75.75 0 0 1 0 1.5H2.25a.75.75 0 0 1-.75-.75z"/></svg>
-            大纲
-          </h2>
-          <nav class="toc-nav">
-            <button
-              v-for="(item, i) in tocItems"
-              :key="i"
-              type="button"
-              class="toc-item"
-              :class="{ active: i === activeToc }"
-              :style="{ paddingLeft: `${8 + (item.level - 1) * 14}px` }"
-              :title="item.text"
-              @click="jumpToHeading(item)"
-            >
-              {{ item.text }}
-            </button>
-          </nav>
-        </div>
-
-        <!-- 评论入口 + 文章操作 -->
+        <!-- 评论入口 + 文章操作（跟随文章概括） -->
         <div class="card side-card">
           <button class="comments-entry" type="button" @click="commentsModal = true">
             <span class="comments-entry-icon"><Icon name="clipboard" :size="16" /></span>
@@ -525,6 +485,42 @@ function fmtTime(iso: string) {
               删除文章
             </button>
           </div>
+        </div>
+      </aside>
+
+      <!-- 中栏：正文（居中） -->
+      <main class="main">
+        <h1 class="title">{{ article.title }}</h1>
+        <div
+          ref="contentRef"
+          class="content"
+          @click="onContentClick"
+        >
+          <MarkdownViewer v-if="contentHtml" :content="contentHtml" />
+        </div>
+        <div class="foot muted">
+          <router-link to="/">← 返回首页</router-link>
+        </div>
+      </main>
+
+      <!-- 右栏：大纲（VitePress 式轻量导航） -->
+      <aside v-if="tocItems.length" class="side side-right">
+        <div class="toc-panel">
+          <p class="toc-title">本页大纲</p>
+          <nav class="toc-nav">
+            <a
+              v-for="(item, i) in tocItems"
+              :key="i"
+              href="#"
+              class="toc-item"
+              :class="{ active: i === activeToc }"
+              :style="{ paddingLeft: `${8 + (item.level - 1) * 14}px` }"
+              :title="item.text"
+              @click.prevent="jumpToHeading(item)"
+            >
+              {{ item.text }}
+            </a>
+          </nav>
         </div>
       </aside>
     </div>
@@ -714,15 +710,24 @@ function fmtTime(iso: string) {
 
 <style scoped>
 .wide {
-  max-width: 1200px;
+  max-width: 1240px;
 }
 
-/* 三栏：左（作者/概括）｜中（正文居中）｜右（大纲/评论） */
+/* 三栏：左（作者/概括/评论）｜中（正文，占大）｜右（大纲，窄） */
 .article-layout {
   display: grid;
-  grid-template-columns: 240px minmax(0, 1fr) 250px;
-  gap: 20px;
+  grid-template-columns: 240px minmax(0, 1fr) 220px;
+  gap: 24px;
   align-items: start;
+}
+
+/* 无标题（无大纲）时正文占满右侧空间 */
+.layout-no-toc {
+  grid-template-columns: 240px minmax(0, 1fr);
+}
+
+.layout-no-toc .side-right {
+  display: none;
 }
 
 @media (max-width: 1020px) {
@@ -731,7 +736,7 @@ function fmtTime(iso: string) {
   }
 }
 
-/* ── 左侧栏 ── */
+/* ── 侧栏通用 ── */
 .side {
   display: flex;
   flex-direction: column;
@@ -743,7 +748,6 @@ function fmtTime(iso: string) {
   top: 66px;
 }
 
-/* ── 右侧栏 ── */
 .side-right {
   position: sticky;
   top: 66px;
@@ -761,57 +765,67 @@ function fmtTime(iso: string) {
     min-width: 240px;
   }
 
-  /* 窄屏：目录卡片占满整行，横向可滚动 */
-  .toc-card {
-    flex-basis: 100% !important;
+  /* 窄屏：大纲面板占满整行 */
+  .toc-panel {
+    flex-basis: 100%;
   }
 }
 
-/* ── 大纲卡片 ── */
-.toc-card {
-  padding: 16px 18px;
+/* ── 大纲（VitePress 风格：无卡片、轻量导航）── */
+.toc-panel {
+  min-width: 0;
+}
+
+.toc-title {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: var(--text-3);
+  margin: 2px 8px 10px;
 }
 
 .toc-nav {
   display: flex;
   flex-direction: column;
   gap: 1px;
-  max-height: min(46vh, 360px);
+  max-height: min(56vh, 480px);
   overflow-y: auto;
-  margin: 0 -6px;
-  padding: 0 6px;
   scrollbar-width: thin;
+  padding-left: 8px;
 }
 
 .toc-item {
   display: block;
-  width: 100%;
   border: none;
   background: transparent;
   text-align: left;
   font-family: inherit;
   font-size: 13px;
-  line-height: 1.5;
+  line-height: 1.55;
   color: var(--text-2);
-  padding: 5px 10px;
-  border-radius: 7px;
+  padding: 4px 10px;
+  border-radius: 6px;
   cursor: pointer;
+  text-decoration: none;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   border-left: 2px solid transparent;
-  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+  margin-left: -10px; /* 让激活指示线与导航容器左缘对齐 */
+  transition: color 0.15s, background-color 0.15s, border-color 0.15s;
 }
 
 .toc-item:hover {
   background: var(--hover);
   color: var(--text);
+  text-decoration: none;
 }
 
 .toc-item.active {
-  background: var(--brand-light);
   color: var(--brand);
   border-left-color: var(--brand);
+  background: var(--brand-light);
   font-weight: 600;
 }
 
