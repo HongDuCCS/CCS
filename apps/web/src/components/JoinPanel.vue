@@ -353,12 +353,6 @@ async function submitApply() {
   margin: 0 auto;
 }
 
-@media (max-width: 640px) {
-  .choose-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
 .choose-card {
   display: flex;
   flex-direction: column;

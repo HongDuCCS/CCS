@@ -377,18 +377,6 @@ onMounted(load)
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.2);
 }
 
-@media (max-width: 640px) {
-  .modal {
-    max-height: 92vh;
-    border-radius: 12px;
-  }
-
-  .modal-mask {
-    padding: 10px;
-    align-items: flex-end;
-  }
-}
-
 .modal-head {
   display: flex;
   align-items: center;
@@ -425,12 +413,6 @@ onMounted(load)
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 0 16px;
-}
-
-@media (max-width: 560px) {
-  .form-grid {
-    grid-template-columns: 1fr;
-  }
 }
 
 .avatar-edit {

@@ -13,7 +13,6 @@ const auth = useAuthStore()
 const theme = useThemeStore()
 const router = useRouter()
 const searchOpen = ref(false)
-const menuOpen = ref(false)
 const userMenuOpen = ref(false)
 const now = ref(new Date())
 const unreadCount = ref(0)
@@ -76,7 +75,6 @@ let clockTimer: ReturnType<typeof setInterval> | null = null
 
 async function handleLogout() {
   userMenuOpen.value = false
-  menuOpen.value = false
   await auth.logout()
   router.push('/')
 }
@@ -85,7 +83,6 @@ const searchBtn = ref<HTMLButtonElement | null>(null)
 const searchOrigin = ref<{ x: number; y: number } | null>(null)
 
 function openSearch() {
-  menuOpen.value = false
   // 记录右上角搜索框中心点（视口坐标），供搜索面板做缩放动画原点
   const el = searchBtn.value
   if (el) {
@@ -165,23 +162,24 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </div>
+  </header>
 
-    <!-- 导航行（sticky） -->
-    <div class="navbar">
-      <div class="container navbar-inner">
-        <nav class="nav">
-          <router-link to="/" class="nav-link" exact-active-class="active">首页</router-link>
-          <router-link
-            v-for="(label, key) in CATEGORY_LABELS"
-            :key="key"
-            :to="`/category/${key}`"
-            class="nav-link"
-            active-class="active"
-          >
-            {{ label }}
-          </router-link>
-          <router-link to="/about" class="nav-link" active-class="active">关于</router-link>
-        </nav>
+  <!-- 导航行：独立于报头，sticky 吸顶真正生效（包含块为整个文档） -->
+  <div class="navbar">
+    <div class="container navbar-inner">
+      <nav class="nav">
+        <router-link to="/" class="nav-link" exact-active-class="active">首页</router-link>
+        <router-link
+          v-for="(label, key) in CATEGORY_LABELS"
+          :key="key"
+          :to="`/category/${key}`"
+          class="nav-link"
+          active-class="active"
+        >
+          {{ label }}
+        </router-link>
+        <router-link to="/about" class="nav-link" active-class="active">关于</router-link>
+      </nav>
 
         <div class="navbar-actions">
           <!-- 消息铃铛（登录后显示，用户框左侧） -->
@@ -252,51 +250,9 @@ onBeforeUnmount(() => {
             <span class="auth-divider"></span>
             <router-link to="/apply" class="auth-item auth-join">加入</router-link>
           </div>
-
-          <!-- 移动端汉堡 -->
-          <button class="icon-btn burger" type="button" title="菜单" @click="menuOpen = !menuOpen">
-            <Icon :name="menuOpen ? 'x' : 'menu'" :size="18" />
-          </button>
         </div>
       </div>
-
-      <!-- 移动端菜单 -->
-      <transition name="menu">
-        <div v-if="menuOpen" class="mobile-menu">
-          <router-link to="/" class="mobile-link" @click="menuOpen = false">
-            <Icon name="home" :size="16" class="mobile-link-icon" />
-            首页
-          </router-link>
-          <router-link to="/about" class="mobile-link" @click="menuOpen = false">
-            <Icon name="user" :size="16" class="mobile-link-icon" />
-            关于 CCS
-          </router-link>
-          <p class="mobile-group-title">动态分类</p>
-          <router-link
-            v-for="(label, key) in CATEGORY_LABELS"
-            :key="key"
-            :to="`/category/${key}`"
-            class="mobile-link"
-            @click="menuOpen = false"
-          >
-            <Icon :name="CATEGORY_ICONS[key] ?? 'pin'" :size="16" class="mobile-link-icon" />
-            {{ label }}
-          </router-link>
-          <template v-if="!auth.isLoggedIn">
-            <p class="mobile-group-title">社区</p>
-            <router-link to="/login" class="mobile-link" @click="menuOpen = false">
-              <Icon name="user" :size="16" class="mobile-link-icon" />
-              登录
-            </router-link>
-            <router-link to="/apply" class="mobile-link" @click="menuOpen = false">
-              <Icon name="pin" :size="16" class="mobile-link-icon" />
-              加入 CCS
-            </router-link>
-          </template>
-        </div>
-      </transition>
     </div>
-  </header>
 
   <main class="site-main">
     <router-view v-slot="{ Component }">
@@ -703,23 +659,6 @@ onBeforeUnmount(() => {
   background: rgba(255, 255, 255, 0.25);
 }
 
-.icon-btn.burger {
-  display: none;
-  border-color: rgba(255, 255, 255, 0.25);
-  background: rgba(255, 255, 255, 0.08);
-  color: #e6edfb;
-}
-
-.icon-btn.burger:hover {
-  background: var(--brand);
-  border-color: var(--brand);
-  color: #fff;
-}
-
-.mobile-menu {
-  display: none;
-}
-
 .site-main {
   min-height: calc(100vh - 122px - 110px);
   padding: 28px 0 48px;
@@ -742,97 +681,6 @@ onBeforeUnmount(() => {
   font-size: 12px;
   color: var(--text-3);
   letter-spacing: 0.5px;
-}
-
-/* ── 移动端 ── */
-@media (max-width: 900px) {
-  .masthead-inner {
-    height: 60px;
-  }
-
-  .masthead-name {
-    font-size: 20px;
-    letter-spacing: 2px;
-  }
-
-  .masthead-tag,
-  .masthead-clock {
-    display: none;
-  }
-
-  .masthead-inner {
-    grid-template-columns: 1fr auto;
-  }
-
-  .masthead-icon {
-    width: 32px;
-    height: 32px;
-  }
-
-  /* 移动端：伪搜索框收窄为图标 */
-  .fake-search {
-    width: 36px;
-    padding: 0;
-    justify-content: center;
-  }
-
-  .fake-search-text,
-  .fake-search-kbd {
-    display: none;
-  }
-
-  .nav {
-    display: none;
-  }
-
-  .icon-btn.burger {
-    display: inline-flex;
-  }
-
-  .user-nick {
-    display: none;
-  }
-
-  .auth-group {
-    display: none;
-  }
-
-  .mobile-menu {
-    display: flex;
-    flex-direction: column;
-    padding: 8px 14px 12px;
-    background: var(--card);
-  }
-
-  .mobile-group-title {
-    font-size: 11.5px;
-    font-weight: 700;
-    color: var(--text-3);
-    letter-spacing: 1px;
-    padding: 12px 10px 4px;
-  }
-
-  .mobile-link {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    padding: 10px;
-    border-radius: 8px;
-    color: var(--text);
-    font-size: 15px;
-    font-weight: 500;
-    text-align: left;
-  }
-
-  .mobile-link:hover {
-    background: var(--bg-soft);
-    color: var(--brand);
-    text-decoration: none;
-  }
-
-  .mobile-link-icon {
-    color: var(--text-3);
-  }
 }
 
 .menu-enter-active,

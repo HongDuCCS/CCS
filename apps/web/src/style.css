@@ -633,32 +633,6 @@ body,
     color 0.2s ease;
 }
 
-/* ── 移动端适配 ── */
-@media (max-width: 768px) {
-  .container {
-    padding: 0 14px;
-  }
-
-  .card {
-    padding: 18px;
-  }
-
-  .site-main {
-    padding: 16px 0 36px;
-  }
-
-  .page-title {
-    font-size: 19px;
-    margin-bottom: 14px;
-  }
-}
-
-@media (max-width: 480px) {
-  .hero h1 {
-    font-size: 24px;
-  }
-}
-
 /* ── 滚动入场动画 ── */
 .reveal-init {
   opacity: 0;

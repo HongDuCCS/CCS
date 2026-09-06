@@ -491,6 +491,7 @@ function fmtTime(iso: string) {
       <!-- 中栏：正文（居中） -->
       <main class="main">
         <h1 class="title">{{ article.title }}</h1>
+
         <div
           ref="contentRef"
           class="content"
@@ -730,12 +731,6 @@ function fmtTime(iso: string) {
   display: none;
 }
 
-@media (max-width: 1020px) {
-  .article-layout {
-    grid-template-columns: 1fr;
-  }
-}
-
 /* ── 侧栏通用 ── */
 .side {
   display: flex;
@@ -751,24 +746,6 @@ function fmtTime(iso: string) {
 .side-right {
   position: sticky;
   top: 66px;
-}
-
-@media (max-width: 1020px) {
-  .side {
-    position: static;
-    flex-direction: row;
-    flex-wrap: wrap;
-  }
-
-  .side .card {
-    flex: 1;
-    min-width: 240px;
-  }
-
-  /* 窄屏：大纲面板占满整行 */
-  .toc-panel {
-    flex-basis: 100%;
-  }
 }
 
 /* ── 大纲（VitePress 式：细字 + 左侧竖条指示、无背景块）── */
@@ -1380,12 +1357,6 @@ function fmtTime(iso: string) {
   padding: 34px 38px;
 }
 
-@media (max-width: 860px) {
-  .main {
-    padding: 22px 18px;
-  }
-}
-
 .title {
   font-size: 27px;
   font-weight: 800;
@@ -1574,29 +1545,5 @@ function fmtTime(iso: string) {
   min-width: 52px;
   text-align: center;
   font-variant-numeric: tabular-nums;
-}
-
-@media (max-width: 640px) {
-  .lb-zoombar {
-    bottom: 12px;
-    gap: 10px;
-    padding: 6px 12px;
-    flex-wrap: wrap;
-    justify-content: center;
-    border-radius: 16px;
-  }
-
-  .lb-prev {
-    left: 8px;
-  }
-
-  .lb-next {
-    right: 8px;
-  }
-
-  .lb-close {
-    top: 10px;
-    right: 10px;
-  }
 }
 </style>

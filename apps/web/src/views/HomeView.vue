@@ -219,24 +219,6 @@ function fmtDate(iso: string | null) {
   gap: 16px;
 }
 
-@media (max-width: 1000px) {
-  .skeleton-grid {
-    grid-template-columns: repeat(3, 1fr);
-  }
-}
-
-@media (max-width: 720px) {
-  .skeleton-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-
-@media (max-width: 420px) {
-  .skeleton-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
 .skeleton-card {
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -261,12 +243,6 @@ function fmtDate(iso: string | null) {
   grid-template-columns: 1.55fr 1fr;
   gap: 18px;
   margin-bottom: 22px;
-}
-
-@media (max-width: 900px) {
-  .headline-grid {
-    grid-template-columns: 1fr;
-  }
 }
 
 .hero-card {
@@ -318,18 +294,6 @@ function fmtDate(iso: string | null) {
 @keyframes border-beam {
   to {
     --beam-angle: 360deg;
-  }
-}
-
-@media (max-width: 900px) {
-  .hero-card {
-    min-height: 300px;
-  }
-}
-
-@media (max-width: 480px) {
-  .hero-card {
-    min-height: 260px;
   }
 }
 
@@ -401,12 +365,6 @@ function fmtDate(iso: string | null) {
   overflow: hidden;
 }
 
-@media (max-width: 480px) {
-  .hero-title {
-    font-size: 20px;
-  }
-}
-
 .hero-summary {
   font-size: 13.5px;
   color: rgba(255, 255, 255, 0.75);
@@ -423,29 +381,6 @@ function fmtDate(iso: string | null) {
   gap: 18px;
   /* 多余空间分到卡片之间：第一张贴顶、最后一张贴底，与主头条底部齐平 */
   justify-content: space-between;
-}
-
-@media (max-width: 900px) {
-  .secondary-col {
-    flex-direction: row;
-    /* 横排时卡片保持内容高度，不被列高拉伸 */
-    align-items: flex-start;
-  }
-
-  .secondary-card {
-    flex: 1; /* 横排：三等分宽度 */
-  }
-}
-
-@media (max-width: 640px) {
-  .secondary-col {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .secondary-card {
-    flex: none; /* 竖排：恢复内容高度，避免被撑满 */
-  }
 }
 
 .secondary-card {
@@ -473,13 +408,6 @@ function fmtDate(iso: string | null) {
   object-fit: cover;
   flex-shrink: 0;
   border: 1px solid var(--border);
-}
-
-@media (max-width: 900px) {
-  .secondary-cover {
-    width: 110px;
-    height: 80px;
-  }
 }
 
 .secondary-body {
@@ -565,24 +493,6 @@ function fmtDate(iso: string | null) {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 16px;
-}
-
-@media (max-width: 1000px) {
-  .card-grid {
-    grid-template-columns: repeat(3, 1fr);
-  }
-}
-
-@media (max-width: 720px) {
-  .card-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-
-@media (max-width: 420px) {
-  .card-grid {
-    grid-template-columns: 1fr;
-  }
 }
 
 .mini-card {

@@ -207,18 +207,6 @@ onMounted(() => {
   gap: 18px;
 }
 
-@media (max-width: 900px) {
-  .skeleton-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-
-@media (max-width: 560px) {
-  .skeleton-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
 .skeleton-card {
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -257,12 +245,6 @@ onMounted(() => {
   cursor: pointer;
   box-shadow: var(--shadow), 0 10px 28px rgba(16, 32, 63, 0.12);
   margin-bottom: 26px;
-}
-
-@media (max-width: 640px) {
-  .lead-card {
-    height: 260px;
-  }
 }
 
 .lead-cover {
@@ -326,12 +308,6 @@ onMounted(() => {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-}
-
-@media (max-width: 640px) {
-  .lead-title {
-    font-size: 20px;
-  }
 }
 
 .lead-summary {
@@ -420,18 +396,6 @@ onMounted(() => {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 18px;
-}
-
-@media (max-width: 900px) {
-  .stream-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-
-@media (max-width: 560px) {
-  .stream-grid {
-    grid-template-columns: 1fr;
-  }
 }
 
 .stream-card {

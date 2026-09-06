@@ -467,12 +467,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onPwdKeydown))
   align-items: start;
 }
 
-@media (max-width: 860px) {
-  .settings-layout {
-    grid-template-columns: 1fr;
-  }
-}
-
 .side-nav {
   display: flex;
   flex-direction: column;
@@ -480,14 +474,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onPwdKeydown))
   padding: 12px;
   position: sticky;
   top: 66px;
-}
-
-@media (max-width: 860px) {
-  .side-nav {
-    position: static;
-    flex-direction: row;
-    flex-wrap: wrap;
-  }
 }
 
 .nav-item {
@@ -606,7 +592,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onPwdKeydown))
 .contact-table-wrap {
   border: 1px solid var(--border);
   border-radius: 10px;
-  overflow: hidden;
+  /* 窄屏表格超宽时可横向滚动（不要裁掉删除列） */
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   margin-bottom: 12px;
 }
 

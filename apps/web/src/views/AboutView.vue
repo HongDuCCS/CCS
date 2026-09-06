@@ -211,12 +211,6 @@ const ways = [
   margin-bottom: 16px;
 }
 
-@media (max-width: 640px) {
-  .core-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
 .core-item {
   background: var(--bg-soft);
   border-radius: 12px;
@@ -255,12 +249,6 @@ const ways = [
   grid-template-columns: 1fr 1fr;
   gap: 16px;
   margin: 16px 0;
-}
-
-@media (max-width: 640px) {
-  .rule-grid {
-    grid-template-columns: 1fr;
-  }
 }
 
 .rule-card {
@@ -313,12 +301,6 @@ const ways = [
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 14px;
-}
-
-@media (max-width: 640px) {
-  .ways-grid {
-    grid-template-columns: 1fr;
-  }
 }
 
 .way-item {
