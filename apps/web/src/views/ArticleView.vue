@@ -266,6 +266,8 @@ interface TocItem {
 }
 const tocItems = ref<TocItem[]>([])
 const activeToc = ref(-1)
+// 移动端目录折叠状态
+const mobileTocOpen = ref(false)
 let tocObserver: MutationObserver | null = null
 let tocScanTimer: number | null = null
 let tocScrollRaf = 0
@@ -308,6 +310,8 @@ function jumpToHeading(item: TocItem) {
   tocJumpUntil = Date.now() + 700
   activeToc.value = tocItems.value.indexOf(item)
   item.el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  // 手机上点完自动收起目录
+  mobileTocOpen.value = false
 }
 
 // 滚动时更新当前高亮的目录项
@@ -491,6 +495,41 @@ function fmtTime(iso: string) {
       <!-- 中栏：正文（居中） -->
       <main class="main">
         <h1 class="title">{{ article.title }}</h1>
+
+        <!-- 移动端目录：折叠条（桌面端由右栏大纲替代，此条隐藏） -->
+        <div v-if="tocItems.length" class="mobile-toc">
+          <button
+            type="button"
+            class="mobile-toc-toggle"
+            :aria-expanded="mobileTocOpen"
+            @click="mobileTocOpen = !mobileTocOpen"
+          >
+            <span class="mobile-toc-label">
+              <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M1.5 2.75a.75.75 0 0 1 .75-.75h12.5a.75.75 0 0 1 0 1.5H2.25a.75.75 0 0 1-.75-.75zM1.5 8a.75.75 0 0 1 .75-.75h12.5a.75.75 0 0 1 0 1.5H2.25A.75.75 0 0 1 1.5 8zm0 5.25a.75.75 0 0 1 .75-.75h12.5a.75.75 0 0 1 0 1.5H2.25a.75.75 0 0 1-.75-.75z"/></svg>
+              本页大纲
+            </span>
+            <span class="mobile-toc-arrow" :class="{ open: mobileTocOpen }">
+              <Icon name="chevronDown" :size="14" />
+            </span>
+          </button>
+          <Transition name="toc-drop">
+            <nav v-if="mobileTocOpen" class="mobile-toc-nav">
+              <a
+                v-for="(item, i) in tocItems"
+                :key="i"
+                href="#"
+                class="toc-item"
+                :class="{ active: i === activeToc }"
+                :style="{ paddingLeft: `${8 + (item.level - 1) * 14}px` }"
+                :title="item.text"
+                @click.prevent="jumpToHeading(item)"
+              >
+                {{ item.text }}
+              </a>
+            </nav>
+          </Transition>
+        </div>
+
         <div
           ref="contentRef"
           class="content"
@@ -730,9 +769,102 @@ function fmtTime(iso: string) {
   display: none;
 }
 
+/* ── 移动端目录折叠条（桌面隐藏，右栏大纲替代）── */
+.mobile-toc {
+  display: none;
+}
+
 @media (max-width: 1020px) {
+  /* 三栏 → 单列，正文优先：正文(order 2) → 左侧卡片(order 3) */
   .article-layout {
     grid-template-columns: 1fr;
+    gap: 18px;
+  }
+
+  .layout-no-toc {
+    grid-template-columns: 1fr;
+  }
+
+  .side-left {
+    order: 3;
+    position: static;
+    flex-direction: column;
+  }
+
+  .side-right {
+    display: none;
+  }
+
+  .main {
+    order: 1;
+  }
+
+  /* 移动目录条显示（作为正文的折叠补充） */
+  .mobile-toc {
+    display: block;
+    margin: 4px 0 14px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--bg-soft);
+  }
+
+  .mobile-toc-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 10px 14px;
+    border: none;
+    background: transparent;
+    font-family: inherit;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--text);
+    cursor: pointer;
+  }
+
+  .mobile-toc-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .mobile-toc-arrow {
+    display: inline-flex;
+    color: var(--text-3);
+    transition: transform 0.2s ease;
+  }
+
+  .mobile-toc-arrow.open {
+    transform: rotate(180deg);
+  }
+
+  .mobile-toc-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    max-height: 42vh;
+    overflow-y: auto;
+    padding: 4px 8px 10px;
+    border-top: 1px solid var(--border);
+  }
+
+  .toc-drop-enter-active,
+  .toc-drop-leave-active {
+    transition: opacity 0.18s ease, transform 0.18s ease;
+  }
+
+  .toc-drop-enter-from,
+  .toc-drop-leave-to {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+@media (min-width: 1021px) {
+  .mobile-toc {
+    display: none !important;
   }
 }
 
@@ -753,21 +885,14 @@ function fmtTime(iso: string) {
   top: 66px;
 }
 
+/* ── 窄屏（≤1020px）：单列，正文优先，侧卡收窄 ── */
 @media (max-width: 1020px) {
-  .side {
-    position: static;
-    flex-direction: row;
-    flex-wrap: wrap;
-  }
-
   .side .card {
-    flex: 1;
-    min-width: 240px;
+    width: 100%;
   }
 
-  /* 窄屏：大纲面板占满整行 */
   .toc-panel {
-    flex-basis: 100%;
+    width: 100%;
   }
 }
 
