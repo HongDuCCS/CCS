@@ -804,7 +804,7 @@ function fmtTime(iso: string) {
   line-height: 1.45;
   color: var(--text-2);
   padding: 3px 8px 3px 10px;
-  border-radius: 5px;
+  /* border-radius: 5px; */
   cursor: pointer;
   text-decoration: none;
   white-space: nowrap;
@@ -813,6 +813,7 @@ function fmtTime(iso: string) {
   /* VitePress 式竖条：平时透明，激活/悬停点亮 */
   box-shadow: inset 2px 0 0 0 transparent;
   transition: color 0.15s, box-shadow 0.15s, background-color 0.15s;
+  user-select: none; 
 }
 
 .toc-item:hover {
