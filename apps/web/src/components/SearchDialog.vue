@@ -32,8 +32,18 @@ function updateOrigin() {
 const router = useRouter()
 const input = ref<HTMLInputElement | null>(null)
 const q = ref('')
-const scope = ref<'article' | 'user'>('article')
-const results = ref<(ArticleListItem | UserSearchItem)[]>([])
+const scope = ref<'article' | 'user' | 'doc'>('article')
+// 搜索结果：文章 | 用户 | 文档（文档带 id/title/summary/author_username）
+interface DocSearchItem {
+  id: number
+  title: string
+  summary: string
+  updated_at: string
+  author_name: string
+  author_username: string
+  author_avatar: string | null
+}
+const results = ref<(ArticleListItem | UserSearchItem | DocSearchItem)[]>([])
 const searching = ref(false)
 const searched = ref(false)
 const activeIndex = ref(0)
@@ -74,9 +84,14 @@ async function search(keyword: string) {
         `/api/articles?q=${encodeURIComponent(keyword)}&pageSize=8`,
       )
       results.value = data.items
-    } else {
+    } else if (scope.value === 'user') {
       const data = await api.get<{ items: UserSearchItem[] }>(
         `/api/users?q=${encodeURIComponent(keyword)}&pageSize=8`,
+      )
+      results.value = data.items
+    } else {
+      const data = await api.get<{ items: DocSearchItem[] }>(
+        `/api/docs/search?q=${encodeURIComponent(keyword)}&limit=8`,
       )
       results.value = data.items
     }
@@ -89,7 +104,7 @@ async function search(keyword: string) {
   }
 }
 
-function switchScope(s: 'article' | 'user') {
+function switchScope(s: 'article' | 'user' | 'doc') {
   scope.value = s
   results.value = []
   searched.value = false
@@ -98,18 +113,25 @@ function switchScope(s: 'article' | 'user') {
   input.value?.focus()
 }
 
-function openItem(item: (ArticleListItem | UserSearchItem) | undefined) {
+function openItem(item: (ArticleListItem | UserSearchItem | DocSearchItem) | undefined) {
   if (!item) return
   emit('close')
-  if ('id' in item && 'title' in item) {
+  if ('id' in item && 'title' in item && 'summary' in item && !('category' in item)) {
+    // 文档结果（无 category 字段）
+    router.push(`/docs/${(item as DocSearchItem).id}`)
+  } else if ('id' in item && 'title' in item) {
     router.push(`/article/${(item as ArticleListItem).id}`)
   } else {
     router.push(`/user/${(item as UserSearchItem).username}`)
   }
 }
 
-function isUserItem(item: ArticleListItem | UserSearchItem): item is UserSearchItem {
+function isUserItem(item: ArticleListItem | UserSearchItem | DocSearchItem): item is UserSearchItem {
   return !('title' in item)
+}
+
+function isDocItem(item: ArticleListItem | UserSearchItem | DocSearchItem): item is DocSearchItem {
+  return 'title' in item && 'summary' in item && !('category' in item)
 }
 
 function onKeydown(e: KeyboardEvent) {
@@ -117,10 +139,16 @@ function onKeydown(e: KeyboardEvent) {
     emit('close')
     return
   }
-  // 左右方向键切换搜索范围（文章 / 用户）
+  // 左右方向键循环切换搜索范围（文章 / 用户 / 文档）
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
     e.preventDefault()
-    switchScope(scope.value === 'article' ? 'user' : 'article')
+    const order: ('article' | 'user' | 'doc')[] = ['article', 'user', 'doc']
+    const idx = order.indexOf(scope.value)
+    const next =
+      e.key === 'ArrowRight'
+        ? order[(idx + 1) % order.length]
+        : order[(idx - 1 + order.length) % order.length]
+    switchScope(next)
     return
   }
   if (e.key === 'ArrowDown') {
@@ -155,7 +183,7 @@ onMounted(() => input.value?.focus())
             ref="input"
             v-model="q"
             class="search-input"
-            :placeholder="scope === 'article' ? '搜索文章标题、摘要、正文…' : '搜索用户名、昵称…'"
+            :placeholder="scope === 'article' ? '搜索文章标题、摘要、正文…' : scope === 'user' ? '搜索用户名、昵称…' : '搜索文档标题、正文…'"
             @keydown="onKeydown"
           />
           <kbd class="esc-hint">Esc</kbd>
@@ -170,29 +198,50 @@ onMounted(() => input.value?.focus())
             <Icon name="user" :size="14" />
             用户
           </button>
+          <button class="scope-tab" :class="{ active: scope === 'doc' }" @click="switchScope('doc')">
+            <Icon name="book" :size="14" />
+            文档
+          </button>
         </div>
 
         <div class="search-body">
           <div v-if="searching" class="search-hint"><span class="spinner"></span></div>
           <div v-else-if="!q.trim()" class="search-hint">
-            输入关键词搜索{{ scope === 'article' ? '社区文章' : '社区成员' }}<br />
+            输入关键词搜索{{
+              scope === 'article' ? '社区文章' : scope === 'user' ? '社区成员' : '社区文档'
+            }}<br />
             <span class="muted" style="font-size: 12px">↑↓ 选择 · Enter 打开 · Esc 关闭</span>
           </div>
           <div v-else-if="searched && !results.length" class="search-hint">
-            没有找到相关{{ scope === 'article' ? '文章' : '用户' }}
+            没有找到相关{{ scope === 'article' ? '文章' : scope === 'user' ? '用户' : '文档' }}
           </div>
 
           <ul v-else class="search-results">
             <li
               v-for="(item, i) in results"
-              :key="(isUserItem(item) ? 'u' : 'a') + (item as any).id"
+              :key="(isUserItem(item) ? 'u' : isDocItem(item) ? 'd' : 'a') + (item as any).id"
               class="search-item"
               :class="{ active: i === activeIndex }"
               @mouseenter="activeIndex = i"
               @click="openItem(item)"
             >
+              <!-- 文档结果 -->
+              <template v-if="isDocItem(item)">
+                <div class="item-title">
+                  {{ (item as DocSearchItem).title }}
+                  <span class="badge badge-blue" style="margin-left: 8px">文档</span>
+                </div>
+                <div v-if="(item as DocSearchItem).summary" class="doc-sig">
+                  {{ (item as DocSearchItem).summary }}
+                </div>
+                <div class="item-meta">
+                  <span>{{ (item as DocSearchItem).author_name }}</span>
+                  <span class="muted">{{ fmtDate((item as DocSearchItem).updated_at) }}</span>
+                </div>
+              </template>
+
               <!-- 文章结果 -->
-              <template v-if="!isUserItem(item)">
+              <template v-else-if="!isUserItem(item)">
                 <div class="item-title">
                   {{ (item as ArticleListItem).title }}
                   <span class="badge badge-blue" style="margin-left: 8px">
@@ -393,6 +442,16 @@ onMounted(() => input.value?.focus())
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.doc-sig {
+  font-size: 12.5px;
+  color: var(--text-2);
+  margin-top: 3px;
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 /* ── 打开动画：面板从右上角搜索框位置缩放展开 ── */

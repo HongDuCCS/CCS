@@ -553,7 +553,13 @@ onMounted(async () => {
   try {
     await loadTree()
     await openDoc(currentId.value)
-    if (currentId.value == null) await loadFeed(true)
+    if (currentId.value == null) {
+      // 支持 /docs?mine=1 → 我的文档
+      if (route.query.mine === '1' && auth.isLoggedIn) {
+        feedScope.value = 'mine'
+      }
+      await loadFeed(true)
+    }
   } catch (e) {
     error.value = (e as Error).message
   } finally {
@@ -591,7 +597,6 @@ watch(
         <h1 class="docs-home-title">📚 文档中心</h1>
         <div v-if="canCreate" class="docs-home-actions">
           <button class="btn btn-sm" @click="openCreate('file', null)"><Icon name="plus" :size="13" /> 新建文档</button>
-          <button class="btn btn-sm" @click="openCreate('folder', null)"><Icon name="folder" :size="12" /> 新建文件夹</button>
         </div>
       </div>
       <p class="muted docs-home-sub">每个人都能创建自己的文档；作者与管理员可编辑</p>
@@ -645,10 +650,6 @@ watch(
             <button class="docs-icon-btn" type="button" title="新建文件" @click="openCreate('file', null)">
               <Icon name="plus" :size="13" />
               文件
-            </button>
-            <button class="docs-icon-btn" type="button" title="新建文件夹" @click="openCreate('folder', null)">
-              <Icon name="folder" :size="12" />
-              文件夹
             </button>
           </div>
         </div>

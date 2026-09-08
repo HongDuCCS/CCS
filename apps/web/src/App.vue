@@ -259,6 +259,10 @@ onBeforeUnmount(() => {
                   <Icon name="fileText" :size="15" />
                   文章管理
                 </router-link>
+                <router-link to="/docs?mine=1" class="user-option" @click="userMenuOpen = false">
+                  <Icon name="book" :size="15" />
+                  我的文档
+                </router-link>
                 <router-link
                   v-if="auth.isAdmin"
                   to="/admin"

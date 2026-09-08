@@ -1101,25 +1101,48 @@ app.get('/api/docs', async (c) => {
   if (feed) {
     const pageSize = Math.min(50, Math.max(1, parseInt(c.req.query('pageSize') ?? '20', 10) || 20))
     const page = Math.max(1, parseInt(c.req.query('page') ?? '1', 10) || 1)
+    const q = (c.req.query('q') ?? '').trim().slice(0, 60)
+    const like = `%${q}%`
+    const qClause = q ? ` AND (d.title LIKE ? OR d.summary LIKE ? OR d.content LIKE ?)` : ''
+    const binds = q ? [like, like, like] : []
     const { results } = await c.env.DB.prepare(
       `SELECT d.id, d.parent_id, d.title, d.is_folder, d.author_id, d.created_at, d.updated_at,
               d.cover, d.summary,
               u.nickname AS author_name, u.username AS author_username, u.avatar AS author_avatar
        FROM docs d JOIN users u ON u.id = d.author_id
-       WHERE d.is_folder = 0
+       WHERE d.is_folder = 0${qClause}
        ORDER BY d.updated_at DESC
        LIMIT ? OFFSET ?`,
     )
-      .bind(pageSize, (page - 1) * pageSize)
+      .bind(...binds, pageSize, (page - 1) * pageSize)
       .all<any>()
     const total = await c.env.DB.prepare(
-      `SELECT COUNT(*) AS n FROM docs WHERE is_folder = 0`,
+      `SELECT COUNT(*) AS n FROM docs WHERE is_folder = 0${qClause}`,
     )
+      .bind(...binds)
       .first<{ n: number }>()
     return c.json({ items: results, total: total?.n ?? 0, page, pageSize })
   }
   const items = await queryDocTree(c.env.DB)
   return c.json({ items })
+})
+
+/** 文档搜索（公开）：按标题/正文/概括模糊匹配文件，不含文件夹 */
+app.get('/api/docs/search', async (c) => {
+  const q = (c.req.query('q') ?? '').trim().slice(0, 60)
+  if (!q) return c.json({ items: [] })
+  const limit = Math.min(20, Math.max(1, parseInt(c.req.query('limit') ?? '10', 10) || 10))
+  const like = `%${q}%`
+  const { results } = await c.env.DB.prepare(
+    `SELECT d.id, d.title, d.summary, d.cover, d.updated_at,
+            u.nickname AS author_name, u.username AS author_username, u.avatar AS author_avatar
+     FROM docs d JOIN users u ON u.id = d.author_id
+     WHERE d.is_folder = 0 AND (d.title LIKE ? OR d.summary LIKE ? OR d.content LIKE ?)
+     ORDER BY d.updated_at DESC LIMIT ?`,
+  )
+    .bind(like, like, like, limit)
+    .all<any>()
+  return c.json({ items: results })
 })
 
 /** 单个文档详情（公开；文件夹返回空正文） */

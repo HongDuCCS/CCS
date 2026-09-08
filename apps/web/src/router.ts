@@ -77,6 +77,12 @@ const router = createRouter({
           component: () => import('@/views/admin/UsersView.vue'),
         },
         {
+          // 全部文档管理（管理员，可删除任意文档）
+          path: 'docs',
+          name: 'admin-docs',
+          component: () => import('@/views/admin/AdminDocsView.vue'),
+        },
+        {
           path: 'invites',
           name: 'admin-invites',
           component: () => import('@/views/admin/InviteCodesView.vue'),

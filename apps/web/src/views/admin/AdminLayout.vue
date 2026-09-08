@@ -15,6 +15,7 @@ const menus = computed(() => {
     { to: '/admin/applications', label: '申请审核', icon: 'clipboard' },
     { to: '/admin/invites', label: '邀请码', icon: 'pin' },
     { to: '/admin/users', label: '成员管理', icon: 'users' },
+    { to: '/admin/docs', label: '全部文档', icon: 'fileText' },
   ]
 })
 

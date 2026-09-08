@@ -66,9 +66,6 @@ const pad = computed(() => `${props.depth * 15}px`)
         <button class="tn-act" title="在此新建文件" @click="api.openCreate('file', node.id)">
           <Icon name="plus" :size="12" />
         </button>
-        <button class="tn-act" title="在此新建文件夹" @click="api.openCreate('folder', node.id)">
-          <Icon name="folder" :size="11" />
-        </button>
         <button class="tn-act" title="重命名" @click="api.startRename(node)">
           <Icon name="pen" :size="11" />
         </button>
