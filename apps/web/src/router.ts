@@ -6,6 +6,8 @@ const router = createRouter({
   routes: [
     { path: '/', name: 'home', component: () => import('@/views/HomeView.vue') },
     { path: '/about', name: 'about', component: () => import('@/views/AboutView.vue') },
+    { path: '/docs', name: 'docs', component: () => import('@/views/DocsView.vue') },
+    { path: '/docs/:id', name: 'docs-detail', component: () => import('@/views/DocsView.vue') },
     { path: '/category/:key', name: 'category', component: () => import('@/views/CategoryView.vue') },
     { path: '/article/:id', name: 'article', component: () => import('@/views/ArticleView.vue') },
     { path: '/user/:username', name: 'user-profile', component: () => import('@/views/UserProfileView.vue') },

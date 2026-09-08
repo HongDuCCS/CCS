@@ -16,6 +16,7 @@ const files = [
   '0006_notifications.sql',
   '0007_images.sql',
   '0008_comments_reply.sql',
+  '0009_docs.sql',
 ]
 
 const tolerant = new Set([

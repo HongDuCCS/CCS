@@ -210,6 +210,7 @@ onBeforeUnmount(() => {
           {{ label }}
         </router-link>
         <router-link to="/about" class="nav-link" active-class="active">关于</router-link>
+        <router-link to="/docs" class="nav-link" active-class="active">文档</router-link>
       </nav>
 
         <div class="navbar-actions">
@@ -284,7 +285,8 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <!-- 文章阅读条：文章页滚动后浮现——标题 + 评论 + 回到顶部 -->
+    </div>
+  <!-- 文章阅读条：文章页滚动后浮现——标题 + 评论 + 回到顶部 -->
       <transition name="readbar">
         <div v-if="readingBarVisible" class="reading-bar">
           <div class="reading-inner">
@@ -302,7 +304,6 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </transition>
-    </div>
 
   <main class="site-main">
     <router-view v-slot="{ Component }">
@@ -470,7 +471,6 @@ onBeforeUnmount(() => {
 
 /* ── 导航行 ── */
 .navbar {
-  position: sticky;
   top: 0;
   z-index: 50;
   background: var(--navy-light);
@@ -486,10 +486,8 @@ onBeforeUnmount(() => {
 
 /* ── 文章阅读条（滚动后导航下方浮现：标题 + 评论 + 回到顶部）── */
 .reading-bar {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  right: 0;
+  position: sticky;
+  top: 0;
   z-index: 49;
   background: var(--navy-light);
   border-top: 1px solid rgba(255, 255, 255, 0.12);

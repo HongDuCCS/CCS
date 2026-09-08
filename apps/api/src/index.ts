@@ -1034,6 +1034,194 @@ app.patch('/api/auth/profile', requireUser, async (c: Context<AppEnv>) => {
   })
 })
 
+// ─────────────────────────── 文档库 ───────────────────────────
+
+interface DocRow {
+  id: number
+  parent_id: number | null
+  title: string
+  content?: string
+  is_folder: number
+  author_id: number
+  created_at: string
+  updated_at: string
+}
+
+/** 取整棵文档树（不含正文）。文件夹与文件统一由前端按 parent_id 组装 */
+async function queryDocTree(db: D1Database) {
+  const { results } = await db
+    .prepare(
+      `SELECT d.id, d.parent_id, d.title, d.is_folder, d.author_id, d.updated_at,
+              u.nickname AS author_name, u.username AS author_username
+       FROM docs d LEFT JOIN users u ON u.id = d.author_id
+       ORDER BY d.is_folder DESC, d.title COLLATE NOCASE ASC, d.id ASC`,
+    )
+    .all<any>()
+  return results
+}
+
+/** 校验标题合法（同级不重名） */
+async function checkDocTitle(
+  db: D1Database,
+  title: string,
+  parentId: number | null,
+  excludeId?: number,
+): Promise<string | null> {
+  if (!title || title.length > 60) return '名称不能为空且不超过 60 字'
+  const q = excludeId
+    ? `SELECT 1 FROM docs WHERE parent_id IS ? AND title = ? AND id != ?`
+    : `SELECT 1 FROM docs WHERE parent_id IS ? AND title = ?`
+  const dup = await db
+    .prepare(q)
+    .bind(parentId ?? null, title, ...(excludeId ? [excludeId] : []))
+    .first()
+  if (dup) return '同级下已存在同名文件或文件夹'
+  return null
+}
+
+/** 文档树（公开） */
+app.get('/api/docs', async (c) => {
+  const items = await queryDocTree(c.env.DB)
+  return c.json({ items })
+})
+
+/** 单个文档详情（公开；文件夹返回空正文） */
+app.get('/api/docs/:id', async (c) => {
+  const id = Number(c.req.param('id'))
+  if (!Number.isInteger(id) || id <= 0) return jsonError('文档不存在', 404)
+  const doc = await c.env.DB.prepare(
+    `SELECT d.id, d.parent_id, d.title, d.content, d.is_folder, d.author_id, d.created_at, d.updated_at,
+            u.nickname AS author_name, u.username AS author_username, u.avatar AS author_avatar
+     FROM docs d LEFT JOIN users u ON u.id = d.author_id
+     WHERE d.id = ?`,
+  )
+    .bind(id)
+    .first<any>()
+  if (!doc) return jsonError('文档不存在', 404)
+  return c.json({ doc })
+})
+
+/** 新建文件或文件夹（登录用户） */
+app.post('/api/docs', requireUser, async (c: Context<AppEnv>) => {
+  const user = c.get('user') as SessionUser
+  const body = await c.req.json().catch(() => null)
+  if (!body) return jsonError('请求格式错误')
+
+  const parentId = body.parent_id == null ? null : Number(body.parent_id)
+  const title = String(body.title ?? '').trim()
+  const isFolder = body.is_folder ? 1 : 0
+
+  if (parentId != null && (!Number.isInteger(parentId) || parentId <= 0)) {
+    return jsonError('目标文件夹不存在')
+  }
+  if (parentId != null) {
+    const parent = await c.env.DB.prepare(
+      `SELECT id, is_folder FROM docs WHERE id = ?`,
+    )
+      .bind(parentId)
+      .first<any>()
+    if (!parent || parent.is_folder !== 1) return jsonError('只能在文件夹内新建')
+  }
+
+  const dup = await checkDocTitle(c.env.DB, title, parentId)
+  if (dup) return jsonError(dup)
+
+  const content = isFolder ? '' : String(body.content ?? '')
+  const r = await c.env.DB.prepare(
+    `INSERT INTO docs (parent_id, title, content, is_folder, author_id) VALUES (?, ?, ?, ?, ?)`,
+  )
+    .bind(parentId ?? null, title, content, isFolder, user.id)
+    .run()
+
+  return c.json({ ok: true, id: r.meta.last_row_id }, 201)
+})
+
+/** 更新文档：改名 / 改正文（管理员或创建者） */
+app.patch('/api/docs/:id', requireUser, async (c: Context<AppEnv>) => {
+  const user = c.get('user') as SessionUser
+  const id = Number(c.req.param('id'))
+  if (!Number.isInteger(id) || id <= 0) return jsonError('文档不存在', 404)
+
+  const doc = await c.env.DB.prepare(
+    `SELECT id, parent_id, title, is_folder, author_id FROM docs WHERE id = ?`,
+  )
+    .bind(id)
+    .first<any>()
+  if (!doc) return jsonError('文档不存在', 404)
+  if (user.role !== 'admin' && doc.author_id !== user.id) {
+    return jsonError('只有创建者或管理员可以编辑该文档', 403)
+  }
+
+  const body = await c.req.json().catch(() => null)
+  if (!body) return jsonError('请求格式错误')
+
+  const updates: string[] = []
+  const params: unknown[] = []
+
+  // 改名
+  if (body.title !== undefined) {
+    const title = String(body.title ?? '').trim()
+    const dup = await checkDocTitle(c.env.DB, title, doc.parent_id, doc.id)
+    if (dup) return jsonError(dup)
+    updates.push('title = ?')
+    params.push(title)
+  }
+  // 改正文（文件夹忽略）
+  if (body.content !== undefined && doc.is_folder !== 1) {
+    const content = String(body.content ?? '')
+    if (content.length > 200_000) return jsonError('文档内容过大')
+    updates.push('content = ?')
+    params.push(content)
+  }
+  // 移动位置（文件/文件夹整体移动需目标存在且为文件夹）
+  if (body.parent_id !== undefined) {
+    let target: any = null
+    if (body.parent_id != null) {
+      target = await c.env.DB.prepare(`SELECT id, is_folder FROM docs WHERE id = ?`)
+        .bind(Number(body.parent_id))
+        .first<any>()
+      if (!target || target.is_folder !== 1) return jsonError('目标文件夹不存在')
+    }
+    updates.push('parent_id = ?')
+    params.push(target ? target.id : null)
+  }
+
+  if (!updates.length) return jsonError('没有需要更新的内容')
+  updates.push(`updated_at = '${nowIso()}'`)
+  await c.env.DB.prepare(`UPDATE docs SET ${updates.join(', ')} WHERE id = ?`)
+    .bind(...params, id)
+    .run()
+  return c.json({ ok: true })
+})
+
+/** 删除文档（管理员或创建者）；文件夹会连同子节点一起删除 */
+app.delete('/api/docs/:id', requireUser, async (c: Context<AppEnv>) => {
+  const user = c.get('user') as SessionUser
+  const id = Number(c.req.param('id'))
+  if (!Number.isInteger(id) || id <= 0) return jsonError('文档不存在', 404)
+
+  const doc = await c.env.DB.prepare(`SELECT id, author_id, is_folder FROM docs WHERE id = ?`)
+    .bind(id)
+    .first<any>()
+  if (!doc) return jsonError('文档不存在', 404)
+  if (user.role !== 'admin' && doc.author_id !== user.id) {
+    return jsonError('只有创建者或管理员可以删除该文档', 403)
+  }
+
+  // 递归删除子节点（文件夹）
+  await c.env.DB.prepare(
+    `WITH RECURSIVE tree(id) AS (
+       SELECT ?
+       UNION ALL
+       SELECT d.id FROM docs d JOIN tree t ON d.parent_id = t.id
+     )
+     DELETE FROM docs WHERE id IN (SELECT id FROM tree)`,
+  )
+    .bind(id)
+    .run()
+  return c.json({ ok: true })
+})
+
 // ─────────────────────────── 评论区 ───────────────────────────
 
 /** 评论列表（公开，已发布文章）。含 parent_id：null=顶层评论，非 null=回复 */

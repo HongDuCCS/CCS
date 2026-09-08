@@ -128,6 +128,19 @@ function fmtDate(iso: string | null) {
 
     <!-- 分类栏目 -->
     <template v-else>
+      <!-- 文档中心入口 -->
+      <router-link to="/docs" class="card docs-entry">
+        <span class="docs-entry-icon"><Icon name="book" :size="20" /></span>
+        <span class="docs-entry-text">
+          <span class="docs-entry-title">📚 文档中心</span>
+          <span class="docs-entry-desc">社区知识库：指南、教程与项目文档，持续更新</span>
+        </span>
+        <span class="docs-entry-go">
+          进入
+          <Icon name="arrowRight" :size="15" />
+        </span>
+      </router-link>
+
       <div class="sections">
         <section
           v-for="(s, si) in sections"
@@ -436,6 +449,64 @@ function fmtDate(iso: string | null) {
 }
 
 /* ── 分类栏目 ── */
+.docs-entry {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 20px;
+  padding: 16px 20px;
+  color: var(--text);
+  text-decoration: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.docs-entry:hover {
+  border-color: var(--brand);
+  text-decoration: none;
+  box-shadow: var(--shadow), 0 6px 20px rgba(37, 99, 235, 0.1);
+}
+
+.docs-entry-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--brand-light);
+  color: var(--brand);
+  flex-shrink: 0;
+}
+
+.docs-entry-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.docs-entry-title {
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.docs-entry-desc {
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.docs-entry-go {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--brand);
+  font-size: 13.5px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+/* 分类栏目 */
 .section {
   padding: 18px 22px;
   margin-bottom: 20px;
