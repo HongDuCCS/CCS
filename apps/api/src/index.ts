@@ -1052,7 +1052,8 @@ async function queryDocTree(db: D1Database) {
   const { results } = await db
     .prepare(
       `SELECT d.id, d.parent_id, d.title, d.is_folder, d.author_id, d.updated_at,
-              u.nickname AS author_name, u.username AS author_username
+              d.cover, d.summary,
+              u.nickname AS author_name, u.username AS author_username, u.avatar AS author_avatar
        FROM docs d LEFT JOIN users u ON u.id = d.author_id
        ORDER BY d.is_folder DESC, d.title COLLATE NOCASE ASC, d.id ASC`,
     )
@@ -1079,8 +1080,44 @@ async function checkDocTitle(
   return null
 }
 
-/** 文档树（公开） */
+/** 文档列表（公开）：?author=用户名 只看某人的文档；?feed=1 按更新时间排（用于首页/卡片流） */
 app.get('/api/docs', async (c) => {
+  const author = (c.req.query('author') ?? '').trim()
+  const feed = c.req.query('feed') === '1'
+  if (author) {
+    // 某个作者的全部文档（文件层）
+    const { results } = await c.env.DB.prepare(
+      `SELECT d.id, d.parent_id, d.title, d.is_folder, d.author_id, d.created_at, d.updated_at,
+              d.cover, d.summary,
+              u.nickname AS author_name, u.username AS author_username, u.avatar AS author_avatar
+       FROM docs d JOIN users u ON u.id = d.author_id
+       WHERE u.username = ? AND d.is_folder = 0
+       ORDER BY d.updated_at DESC`,
+    )
+      .bind(author)
+      .all<any>()
+    return c.json({ items: results })
+  }
+  if (feed) {
+    const pageSize = Math.min(50, Math.max(1, parseInt(c.req.query('pageSize') ?? '20', 10) || 20))
+    const page = Math.max(1, parseInt(c.req.query('page') ?? '1', 10) || 1)
+    const { results } = await c.env.DB.prepare(
+      `SELECT d.id, d.parent_id, d.title, d.is_folder, d.author_id, d.created_at, d.updated_at,
+              d.cover, d.summary,
+              u.nickname AS author_name, u.username AS author_username, u.avatar AS author_avatar
+       FROM docs d JOIN users u ON u.id = d.author_id
+       WHERE d.is_folder = 0
+       ORDER BY d.updated_at DESC
+       LIMIT ? OFFSET ?`,
+    )
+      .bind(pageSize, (page - 1) * pageSize)
+      .all<any>()
+    const total = await c.env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM docs WHERE is_folder = 0`,
+    )
+      .first<{ n: number }>()
+    return c.json({ items: results, total: total?.n ?? 0, page, pageSize })
+  }
   const items = await queryDocTree(c.env.DB)
   return c.json({ items })
 })
@@ -1091,6 +1128,7 @@ app.get('/api/docs/:id', async (c) => {
   if (!Number.isInteger(id) || id <= 0) return jsonError('文档不存在', 404)
   const doc = await c.env.DB.prepare(
     `SELECT d.id, d.parent_id, d.title, d.content, d.is_folder, d.author_id, d.created_at, d.updated_at,
+            d.cover, d.summary,
             u.nickname AS author_name, u.username AS author_username, u.avatar AS author_avatar
      FROM docs d LEFT JOIN users u ON u.id = d.author_id
      WHERE d.id = ?`,
@@ -1173,6 +1211,20 @@ app.patch('/api/docs/:id', requireUser, async (c: Context<AppEnv>) => {
     updates.push('content = ?')
     params.push(content)
   }
+  // 封面（可空字符串 = 无封面）
+  if (body.cover !== undefined && doc.is_folder !== 1) {
+    const cover = String(body.cover ?? '').trim()
+    if (cover.length > 500) return jsonError('封面地址过长')
+    updates.push('cover = ?')
+    params.push(cover)
+  }
+  // 概括（可空）
+  if (body.summary !== undefined && doc.is_folder !== 1) {
+    const summary = String(body.summary ?? '').trim()
+    if (summary.length > 300) return jsonError('概括不能超过 300 字')
+    updates.push('summary = ?')
+    params.push(summary)
+  }
   // 移动位置（文件/文件夹整体移动需目标存在且为文件夹）
   if (body.parent_id !== undefined) {
     let target: any = null
@@ -1216,6 +1268,107 @@ app.delete('/api/docs/:id', requireUser, async (c: Context<AppEnv>) => {
        SELECT d.id FROM docs d JOIN tree t ON d.parent_id = t.id
      )
      DELETE FROM docs WHERE id IN (SELECT id FROM tree)`,
+  )
+    .bind(id)
+    .run()
+  return c.json({ ok: true })
+})
+
+// ── 文档评论 ──
+
+/** 文档评论列表（公开）。含 parent_id：null=顶层，非 null=回复 */
+app.get('/api/docs/:id/comments', async (c) => {
+  const id = Number(c.req.param('id'))
+  if (!Number.isInteger(id) || id <= 0) return jsonError('文档不存在', 404)
+  const doc = await c.env.DB.prepare(`SELECT id, is_folder FROM docs WHERE id = ?`)
+    .bind(id)
+    .first<any>()
+  if (!doc || doc.is_folder === 1) return jsonError('文档不存在', 404)
+  const { results } = await c.env.DB.prepare(
+    `SELECT c.id, c.parent_id, c.content, c.created_at,
+            u.username, u.nickname, u.avatar
+     FROM doc_comments c JOIN users u ON u.id = c.user_id
+     WHERE c.doc_id = ? ORDER BY c.created_at ASC`,
+  )
+    .bind(id)
+    .all<any>()
+  return c.json({ items: results })
+})
+
+/** 发表文档评论 / 回复（登录用户） */
+app.post('/api/docs/:id/comments', requireUser, async (c: Context<AppEnv>) => {
+  const user = c.get('user') as SessionUser
+  const id = Number(c.req.param('id'))
+  if (!Number.isInteger(id) || id <= 0) return jsonError('文档不存在', 404)
+
+  const doc = await c.env.DB.prepare(`SELECT id, author_id, is_folder FROM docs WHERE id = ?`)
+    .bind(id)
+    .first<any>()
+  if (!doc || doc.is_folder === 1) return jsonError('文档不存在', 404)
+
+  const body = await c.req.json().catch(() => null)
+  const content = String(body?.content ?? '').trim()
+  if (!content) return jsonError('评论内容不能为空')
+  if (content.length > 500) return jsonError('评论不能超过 500 字')
+
+  // 回复目标（可选）
+  let parent: any = null
+  const parentId = body?.parent_id == null ? null : Number(body.parent_id)
+  if (parentId != null && Number.isInteger(parentId) && parentId > 0) {
+    parent = await c.env.DB.prepare(
+      `SELECT id, user_id FROM doc_comments WHERE id = ? AND doc_id = ?`,
+    )
+      .bind(parentId, id)
+      .first<any>()
+    if (!parent) return jsonError('要回复的评论不存在', 404)
+  }
+
+  const result = await c.env.DB.prepare(
+    `INSERT INTO doc_comments (doc_id, parent_id, user_id, content) VALUES (?, ?, ?, ?)`,
+  )
+    .bind(id, parentId ?? null, user.id, content)
+    .run()
+
+  // 通知：回复 → 通知被回复者；顶层评论 → 通知文档作者（自己不通知）
+  const notifyUserId = parent ? parent.user_id : doc.author_id
+  if (notifyUserId !== user.id) {
+    await c.env.DB.prepare(
+      `INSERT INTO notifications (user_id, type, actor_id, article_id, doc_id, content)
+       VALUES (?, ?, ?, NULL, ?, ?)`,
+    )
+      .bind(notifyUserId, parent ? 'reply' : 'comment', user.id, id, content.slice(0, 120))
+      .run()
+  }
+
+  return c.json({ ok: true, id: result.meta.last_row_id }, 201)
+})
+
+/** 删除文档评论（管理员、评论作者、文档作者可删；回复级联） */
+app.delete('/api/doc-comments/:id', requireUser, async (c: Context<AppEnv>) => {
+  const user = c.get('user') as SessionUser
+  const id = Number(c.req.param('id'))
+  if (!Number.isInteger(id) || id <= 0) return jsonError('评论不存在', 404)
+
+  const comment = await c.env.DB.prepare(
+    `SELECT c.id, c.user_id, d.author_id
+     FROM doc_comments c JOIN docs d ON d.id = c.doc_id
+     WHERE c.id = ?`,
+  )
+    .bind(id)
+    .first<any>()
+  if (!comment) return jsonError('评论不存在', 404)
+
+  const canDelete =
+    user.role === 'admin' || comment.user_id === user.id || comment.author_id === user.id
+  if (!canDelete) return jsonError('没有权限', 403)
+
+  await c.env.DB.prepare(
+    `WITH RECURSIVE tree(id) AS (
+       SELECT ?
+       UNION ALL
+       SELECT cc.id FROM doc_comments cc JOIN tree t ON cc.parent_id = t.id
+     )
+     DELETE FROM doc_comments WHERE id IN (SELECT id FROM tree)`,
   )
     .bind(id)
     .run()
@@ -1361,9 +1514,11 @@ app.get('/api/notifications', requireUser, async (c: Context<AppEnv>) => {
   const { results } = await c.env.DB.prepare(
     `SELECT n.id, n.type, n.content, n.read_at, n.created_at,
             n.article_id, a.title AS article_title,
+            n.doc_id, d.title AS doc_title,
             u.nickname AS actor_name, u.avatar AS actor_avatar
      FROM notifications n
      LEFT JOIN articles a ON a.id = n.article_id
+     LEFT JOIN docs d ON d.id = n.doc_id
      LEFT JOIN users u ON u.id = n.actor_id
      WHERE n.user_id = ?
      ORDER BY n.created_at DESC LIMIT 100`,

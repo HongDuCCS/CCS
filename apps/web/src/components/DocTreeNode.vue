@@ -12,6 +12,9 @@ export interface DocNode {
   author_id: number
   author_name: string
   author_username: string
+  author_avatar?: string | null
+  cover?: string
+  summary?: string
   updated_at: string
 }
 

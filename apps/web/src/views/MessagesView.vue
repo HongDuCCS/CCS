@@ -12,6 +12,8 @@ interface NotificationItem {
   created_at: string
   article_id: number | null
   article_title: string | null
+  doc_id: number | null
+  doc_title: string | null
   actor_name: string | null
   actor_avatar: string | null
 }
@@ -44,7 +46,14 @@ function fmtTime(iso: string) {
 }
 
 function openNotification(n: NotificationItem) {
-  if (n.article_id) router.push(`/article/${n.article_id}`)
+  if (n.doc_id) router.push(`/docs/${n.doc_id}`)
+  else if (n.article_id) router.push(`/article/${n.article_id}`)
+}
+
+/** 通知文案：按来源（文章/文档）区分 */
+function notifyText(n: NotificationItem) {
+  if (n.doc_id) return n.type === 'reply' ? '回复了你的文档评论' : '评论了你的文档'
+  return n.type === 'reply' ? '回复了你的评论' : '评论了你的文章'
 }
 </script>
 
@@ -70,7 +79,7 @@ function openNotification(n: NotificationItem) {
           v-for="n in items"
           :key="n.id"
           class="msg-item"
-          :class="{ unread: !n.read_at, clickable: !!n.article_id }"
+          :class="{ unread: !n.read_at, clickable: !!n.article_id || !!n.doc_id }"
           @click="openNotification(n)"
         >
           <span class="msg-dot" v-if="!n.read_at"></span>
@@ -86,14 +95,15 @@ function openNotification(n: NotificationItem) {
           <div class="msg-body">
             <p class="msg-content">
               <strong>{{ n.actor_name ?? '匿名用户' }}</strong>
-              <span>{{ n.type === 'reply' ? '回复了你的评论' : '评论了你的文章' }}</span>
-              <span v-if="n.article_title" class="msg-article">《{{ n.article_title }}》</span>
-              <span v-else class="muted">（文章已删除）</span>
+              <span>{{ notifyText(n) }}</span>
+              <span v-if="n.doc_id" class="msg-article">《{{ n.doc_title ?? '文档' }}》</span>
+              <span v-else-if="n.article_title" class="msg-article">《{{ n.article_title }}》</span>
+              <span v-else class="muted">（内容已删除）</span>
             </p>
             <p v-if="n.content" class="msg-quote">「{{ n.content }}」</p>
             <span class="muted msg-time">{{ fmtTime(n.created_at) }}</span>
           </div>
-          <Icon v-if="n.article_id" name="chevronRight" :size="15" class="msg-arrow" />
+          <Icon v-if="n.article_id || n.doc_id" name="chevronRight" :size="15" class="msg-arrow" />
         </li>
       </ul>
     </div>

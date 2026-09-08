@@ -28,6 +28,19 @@ const latestLoading = ref(true)
 // 分类栏目
 const articles = reactive<Record<string, ArticleListItem[]>>({})
 
+// 最近文档（首页展示）
+interface DocItem {
+  id: number
+  title: string
+  summary: string
+  cover: string
+  author_name: string
+  author_username: string
+  author_avatar: string | null
+  updated_at: string
+}
+const recentDocs = ref<DocItem[]>([])
+
 const headline = computed(() => latest.value[0] ?? null)
 const secondary = computed(() => latest.value.slice(1, 4))
 
@@ -49,6 +62,10 @@ onMounted(async () => {
       .then((d) => (latest.value = d.items))
       .catch(() => {}),
     ...sections.map((s) => loadSection(s.key)),
+    api
+      .get<{ items: DocItem[] }>('/api/docs?feed=1&pageSize=4')
+      .then((d) => (recentDocs.value = d.items))
+      .catch(() => {}),
   ])
   latestLoading.value = false
 })
@@ -133,13 +150,33 @@ function fmtDate(iso: string | null) {
         <span class="docs-entry-icon"><Icon name="book" :size="20" /></span>
         <span class="docs-entry-text">
           <span class="docs-entry-title">📚 文档中心</span>
-          <span class="docs-entry-desc">社区知识库：指南、教程与项目文档，持续更新</span>
+          <span class="docs-entry-desc">社区知识库：每个人的文档都会展示在这里</span>
         </span>
         <span class="docs-entry-go">
           进入
           <Icon name="arrowRight" :size="15" />
         </span>
       </router-link>
+
+      <!-- 最近文档 -->
+      <div v-if="recentDocs.length" class="recent-docs">
+        <router-link v-for="d in recentDocs" :key="d.id" :to="`/docs/${d.id}`" class="card recent-doc">
+          <div v-if="d.cover" class="recent-doc-cover">
+            <img :src="d.cover" alt="" loading="lazy" decoding="async" />
+          </div>
+          <div v-else class="recent-doc-cover recent-doc-cover-plain">
+            <Icon name="fileText" :size="20" />
+          </div>
+          <div class="recent-doc-body">
+            <div class="recent-doc-title">{{ d.title }}</div>
+            <p v-if="d.summary" class="recent-doc-summary">{{ d.summary }}</p>
+            <div class="recent-doc-meta">
+              <span>{{ d.author_name }}</span>
+              <span class="muted">{{ fmtDate(d.updated_at) }}</span>
+            </div>
+          </div>
+        </router-link>
+      </div>
 
       <div class="sections">
         <section
@@ -504,6 +541,87 @@ function fmtDate(iso: string | null) {
   font-size: 13.5px;
   font-weight: 600;
   flex-shrink: 0;
+}
+
+/* 最近文档（首页） */
+.recent-docs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.recent-doc {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  color: var(--text);
+  transition: transform 0.15s, box-shadow 0.15s, border-color 0.15s;
+}
+
+.recent-doc:hover {
+  transform: translateY(-3px);
+  border-color: var(--brand);
+  text-decoration: none;
+  box-shadow: var(--shadow), 0 10px 24px rgba(37, 99, 235, 0.12);
+}
+
+.recent-doc-cover {
+  aspect-ratio: 16 / 7;
+  overflow: hidden;
+  background: var(--bg-soft);
+}
+
+.recent-doc-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.recent-doc-cover-plain {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-3);
+  background: linear-gradient(135deg, var(--navy-light), var(--brand-light));
+}
+
+.recent-doc-body {
+  padding: 11px 14px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1;
+}
+
+.recent-doc-title {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.recent-doc-summary {
+  font-size: 12px;
+  color: var(--text-2);
+  line-height: 1.55;
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  flex: 1;
+}
+
+.recent-doc-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--text-2);
 }
 
 /* 分类栏目 */

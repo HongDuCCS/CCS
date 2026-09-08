@@ -17,12 +17,14 @@ const files = [
   '0007_images.sql',
   '0008_comments_reply.sql',
   '0009_docs.sql',
+  '0010_doc_meta.sql',
 ]
 
 const tolerant = new Set([
   '0003_user_profile.sql',
   '0004_user_contact.sql',
   '0008_comments_reply.sql',
+  '0010_doc_meta.sql',
 ])
 
 for (const file of files) {
