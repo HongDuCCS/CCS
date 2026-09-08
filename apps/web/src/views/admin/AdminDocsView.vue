@@ -35,7 +35,7 @@ async function load(reset = true) {
   loading.value = true
   error.value = ''
   try {
-    // 管理员看全部文档：feed 接口公开列出所有文件文档
+    // 全部顶层「文档」（搜索命中文档标题/概括或其内部文件正文）
     const keyword = q.value.trim()
     const data = await api.get<{ items: AdminDoc[]; total: number }>(
       `/api/docs?feed=1&page=${page.value}&pageSize=${PAGE_SIZE}${keyword ? `&q=${encodeURIComponent(keyword)}` : ''}`,
@@ -60,7 +60,7 @@ function loadMore() {
 }
 
 async function removeDoc(d: AdminDoc) {
-  if (!confirm(`确定删除文档「${d.title}」吗？此操作不可恢复。`)) return
+  if (!confirm(`确定删除文档「${d.title}」吗？文档内全部文件与文件夹会一起删除，此操作不可恢复。`)) return
   error.value = ''
   try {
     await api.delete(`/api/docs/${d.id}`)
@@ -96,7 +96,7 @@ onMounted(load)
         placeholder="搜索文档标题、概括、正文…"
         @input="onSearch"
       />
-      <span class="muted" style="font-size: 13px">共 {{ total }} 篇文档 · 管理员可删除任意文档</span>
+      <span class="muted" style="font-size: 13px">共 {{ total }} 篇文档 · 删除会连同文档内全部文件与文件夹一起删除</span>
     </div>
 
     <div v-if="loading && !items.length" class="loading"><span class="spinner"></span></div>

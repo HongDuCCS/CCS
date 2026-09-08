@@ -150,7 +150,7 @@ function fmtDate(iso: string | null) {
         <span class="docs-entry-icon"><Icon name="book" :size="20" /></span>
         <span class="docs-entry-text">
           <span class="docs-entry-title">📚 文档中心</span>
-          <span class="docs-entry-desc">社区知识库：每个人的文档都会展示在这里</span>
+          <span class="docs-entry-desc">每篇文档独立成册：命名、封面、文件与文件夹都归它自己</span>
         </span>
         <span class="docs-entry-go">
           进入

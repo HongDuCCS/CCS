@@ -1080,18 +1080,22 @@ async function checkDocTitle(
   return null
 }
 
-/** 文档列表（公开）：?author=用户名 只看某人的文档；?feed=1 按更新时间排（用于首页/卡片流） */
+/** 文档列表（公开）
+ * - 默认：整棵树（前端按 parent_id 组装；顶层=文档容器 is_folder=1 AND parent_id IS NULL）
+ * - ?author=用户名：该用户创建的顶层「文档」（容器）
+ * - ?feed=1：按更新时间列出顶层「文档」（容器，分页）；?q= 命中标题/概括或内部文件也返回所属文档
+ */
 app.get('/api/docs', async (c) => {
   const author = (c.req.query('author') ?? '').trim()
   const feed = c.req.query('feed') === '1'
   if (author) {
-    // 某个作者的全部文档（文件层）
+    // 某个作者的全部顶层文档（容器）
     const { results } = await c.env.DB.prepare(
       `SELECT d.id, d.parent_id, d.title, d.is_folder, d.author_id, d.created_at, d.updated_at,
               d.cover, d.summary,
               u.nickname AS author_name, u.username AS author_username, u.avatar AS author_avatar
        FROM docs d JOIN users u ON u.id = d.author_id
-       WHERE u.username = ? AND d.is_folder = 0
+       WHERE u.username = ? AND d.is_folder = 1 AND d.parent_id IS NULL
        ORDER BY d.updated_at DESC`,
     )
       .bind(author)
@@ -1103,23 +1107,42 @@ app.get('/api/docs', async (c) => {
     const page = Math.max(1, parseInt(c.req.query('page') ?? '1', 10) || 1)
     const q = (c.req.query('q') ?? '').trim().slice(0, 60)
     const like = `%${q}%`
-    const qClause = q ? ` AND (d.title LIKE ? OR d.summary LIKE ? OR d.content LIKE ?)` : ''
-    const binds = q ? [like, like, like] : []
+    let where = `d.is_folder = 1 AND d.parent_id IS NULL`
+    const bindTail: unknown[] = []
+    if (q) {
+      // 命中的顶层文档：标题/概括命中自身，或正文命中其内部文件
+      const hits = await c.env.DB.prepare(
+        `WITH RECURSIVE doc_map(id, doc_id) AS (
+           SELECT id, id FROM docs WHERE is_folder = 1 AND parent_id IS NULL
+           UNION ALL
+           SELECT cc.id, doc_map.doc_id FROM docs cc JOIN doc_map ON cc.parent_id = doc_map.id
+         )
+         SELECT DISTINCT doc_map.doc_id
+         FROM docs d JOIN doc_map ON doc_map.id = d.id
+         WHERE d.title LIKE ? OR d.summary LIKE ? OR (d.is_folder = 0 AND d.content LIKE ?)`,
+      )
+        .bind(like, like, like)
+        .all<any>()
+      const ids = hits.results.map((r) => Number(r.doc_id))
+      if (!ids.length) return c.json({ items: [], total: 0, page, pageSize })
+      where += ` AND d.id IN (${ids.map(() => '?').join(',')})`
+      bindTail.push(...ids)
+    }
     const { results } = await c.env.DB.prepare(
       `SELECT d.id, d.parent_id, d.title, d.is_folder, d.author_id, d.created_at, d.updated_at,
               d.cover, d.summary,
               u.nickname AS author_name, u.username AS author_username, u.avatar AS author_avatar
        FROM docs d JOIN users u ON u.id = d.author_id
-       WHERE d.is_folder = 0${qClause}
+       WHERE ${where}
        ORDER BY d.updated_at DESC
        LIMIT ? OFFSET ?`,
     )
-      .bind(...binds, pageSize, (page - 1) * pageSize)
+      .bind(...bindTail, pageSize, (page - 1) * pageSize)
       .all<any>()
     const total = await c.env.DB.prepare(
-      `SELECT COUNT(*) AS n FROM docs WHERE is_folder = 0${qClause}`,
+      `SELECT COUNT(*) AS n FROM docs d WHERE ${where}`,
     )
-      .bind(...binds)
+      .bind(...bindTail)
       .first<{ n: number }>()
     return c.json({ items: results, total: total?.n ?? 0, page, pageSize })
   }
@@ -1127,22 +1150,62 @@ app.get('/api/docs', async (c) => {
   return c.json({ items })
 })
 
-/** 文档搜索（公开）：按标题/正文/概括模糊匹配文件，不含文件夹 */
+/** 文档搜索（公开）：按「文档（顶层容器）」返回。
+ *  文档标题/概括命中，或正文命中其内部任意文件，均返回该文档；
+ *  matched_file 字段记录命中的文件标题（自身命中时为 null）。 */
 app.get('/api/docs/search', async (c) => {
   const q = (c.req.query('q') ?? '').trim().slice(0, 60)
   if (!q) return c.json({ items: [] })
   const limit = Math.min(20, Math.max(1, parseInt(c.req.query('limit') ?? '10', 10) || 10))
   const like = `%${q}%`
-  const { results } = await c.env.DB.prepare(
+
+  // 直接命中：文档自身标题/概括
+  const direct = await c.env.DB.prepare(
     `SELECT d.id, d.title, d.summary, d.cover, d.updated_at,
-            u.nickname AS author_name, u.username AS author_username, u.avatar AS author_avatar
+            u.nickname AS author_name, u.username AS author_username, u.avatar AS author_avatar,
+            NULL AS matched_file
      FROM docs d JOIN users u ON u.id = d.author_id
-     WHERE d.is_folder = 0 AND (d.title LIKE ? OR d.summary LIKE ? OR d.content LIKE ?)
-     ORDER BY d.updated_at DESC LIMIT ?`,
+     WHERE d.is_folder = 1 AND d.parent_id IS NULL AND (d.title LIKE ? OR d.summary LIKE ?)`,
   )
-    .bind(like, like, like, limit)
+    .bind(like, like)
     .all<any>()
-  return c.json({ items: results })
+
+  // 间接命中：内部文件标题/概括/正文命中 → 所属文档（一文档一条，附首命中文件标题）
+  const viaFile = await c.env.DB.prepare(
+    `WITH RECURSIVE doc_map(id, doc_id) AS (
+       SELECT id, id FROM docs WHERE is_folder = 1 AND parent_id IS NULL
+       UNION ALL
+       SELECT cc.id, doc_map.doc_id FROM docs cc JOIN doc_map ON cc.parent_id = doc_map.id
+     )
+     SELECT c.id, c.title, c.summary, c.cover, c.updated_at,
+            u.nickname AS author_name, u.username AS author_username, u.avatar AS author_avatar,
+            MIN(f.title) AS matched_file
+     FROM docs c
+     JOIN users u ON u.id = c.author_id
+     JOIN (
+       SELECT d.id AS hit_id, d.title, doc_map.doc_id
+       FROM docs d JOIN doc_map ON doc_map.id = d.id
+       WHERE d.is_folder = 0 AND (d.title LIKE ? OR d.summary LIKE ? OR d.content LIKE ?)
+     ) f ON f.doc_id = c.id
+     WHERE c.is_folder = 1 AND c.parent_id IS NULL
+     GROUP BY c.id, c.title, c.summary, c.cover, c.updated_at, u.nickname, u.username, u.avatar`,
+  )
+    .bind(like, like, like)
+    .all<any>()
+
+  // 合并去重（同一文档同时自身+文件命中时保留 matched_file 线索）
+  const map = new Map<number, any>()
+  for (const r of direct.results) map.set(Number(r.id), { ...r })
+  for (const r of viaFile.results) {
+    const id = Number(r.id)
+    const prev = map.get(id)
+    if (prev && !prev.matched_file) prev.matched_file = r.matched_file
+    else if (!prev) map.set(id, { ...r })
+  }
+  const items = [...map.values()]
+    .sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)))
+    .slice(0, limit)
+  return c.json({ items })
 })
 
 /** 单个文档详情（公开；文件夹返回空正文） */
@@ -1163,7 +1226,10 @@ app.get('/api/docs/:id', async (c) => {
   return c.json({ doc })
 })
 
-/** 新建文件或文件夹（登录用户） */
+/** 新建（登录用户）：
+ * - parent_id = null：创建顶层「文档」（容器，必须有 is_folder=1），可带封面/概括
+ * - parent_id = 文档或内部文件夹 id：在其中新建文件（is_folder=0）或文件夹（is_folder=1）
+ */
 app.post('/api/docs', requireUser, async (c: Context<AppEnv>) => {
   const user = c.get('user') as SessionUser
   const body = await c.req.json().catch(() => null)
@@ -1173,26 +1239,34 @@ app.post('/api/docs', requireUser, async (c: Context<AppEnv>) => {
   const title = String(body.title ?? '').trim()
   const isFolder = body.is_folder ? 1 : 0
 
+  if (parentId == null && isFolder === 0) {
+    return jsonError('顶层只能创建文档；文件请创建在文档内部')
+  }
   if (parentId != null && (!Number.isInteger(parentId) || parentId <= 0)) {
     return jsonError('目标文件夹不存在')
   }
   if (parentId != null) {
     const parent = await c.env.DB.prepare(
-      `SELECT id, is_folder FROM docs WHERE id = ?`,
+      `SELECT id, is_folder, author_id FROM docs WHERE id = ?`,
     )
       .bind(parentId)
       .first<any>()
-    if (!parent || parent.is_folder !== 1) return jsonError('只能在文件夹内新建')
+    if (!parent || parent.is_folder !== 1) return jsonError('只能在文档或文件夹内新建')
+    if (user.role !== 'admin' && parent.author_id !== user.id) {
+      return jsonError('只有文档创建者或管理员能在这篇文档里新建内容', 403)
+    }
   }
 
   const dup = await checkDocTitle(c.env.DB, title, parentId)
   if (dup) return jsonError(dup)
 
   const content = isFolder ? '' : String(body.content ?? '')
+  const cover = String(body.cover ?? '').trim().slice(0, 500)
+  const summary = String(body.summary ?? '').trim().slice(0, 300)
   const r = await c.env.DB.prepare(
-    `INSERT INTO docs (parent_id, title, content, is_folder, author_id) VALUES (?, ?, ?, ?, ?)`,
+    `INSERT INTO docs (parent_id, title, content, is_folder, author_id, cover, summary) VALUES (?, ?, ?, ?, ?, ?, ?)`,
   )
-    .bind(parentId ?? null, title, content, isFolder, user.id)
+    .bind(parentId ?? null, title, content, isFolder, user.id, cover, summary)
     .run()
 
   return c.json({ ok: true, id: r.meta.last_row_id }, 201)
@@ -1228,35 +1302,40 @@ app.patch('/api/docs/:id', requireUser, async (c: Context<AppEnv>) => {
     updates.push('title = ?')
     params.push(title)
   }
-  // 改正文（文件夹忽略）
+  // 改正文（仅文件/内容页；文件夹与顶层文档容器没有正文）
   if (body.content !== undefined && doc.is_folder !== 1) {
     const content = String(body.content ?? '')
     if (content.length > 200_000) return jsonError('文档内容过大')
     updates.push('content = ?')
     params.push(content)
   }
-  // 封面（可空字符串 = 无封面）
-  if (body.cover !== undefined && doc.is_folder !== 1) {
+  // 封面（可空字符串 = 无封面；顶层文档卡片与文件共用）
+  if (body.cover !== undefined) {
     const cover = String(body.cover ?? '').trim()
     if (cover.length > 500) return jsonError('封面地址过长')
     updates.push('cover = ?')
     params.push(cover)
   }
-  // 概括（可空）
-  if (body.summary !== undefined && doc.is_folder !== 1) {
+  // 概括（可空；顶层文档卡片展示）
+  if (body.summary !== undefined) {
     const summary = String(body.summary ?? '').trim()
     if (summary.length > 300) return jsonError('概括不能超过 300 字')
     updates.push('summary = ?')
     params.push(summary)
   }
-  // 移动位置（文件/文件夹整体移动需目标存在且为文件夹）
+  // 移动位置：目标为文档/文件夹；文件不可移到最外层；顶层文档不可被移入其他文档
   if (body.parent_id !== undefined) {
+    if (doc.is_folder === 1 && doc.parent_id === null && body.parent_id != null) {
+      return jsonError('顶层文档是独立的，不能移入其他文档')
+    }
     let target: any = null
     if (body.parent_id != null) {
       target = await c.env.DB.prepare(`SELECT id, is_folder FROM docs WHERE id = ?`)
         .bind(Number(body.parent_id))
         .first<any>()
       if (!target || target.is_folder !== 1) return jsonError('目标文件夹不存在')
+    } else if (doc.is_folder === 0) {
+      return jsonError('文件需要放在文档或文件夹内')
     }
     updates.push('parent_id = ?')
     params.push(target ? target.id : null)
@@ -1267,6 +1346,20 @@ app.patch('/api/docs/:id', requireUser, async (c: Context<AppEnv>) => {
   await c.env.DB.prepare(`UPDATE docs SET ${updates.join(', ')} WHERE id = ?`)
     .bind(...params, id)
     .run()
+
+  // 内容变化时联动刷新所有祖先（文件夹/顶层文档）的更新时间，让文档卡片排序正确
+  if (doc.parent_id != null) {
+    await c.env.DB.prepare(
+      `WITH RECURSIVE up(id) AS (
+         SELECT d.parent_id FROM docs d WHERE d.id = ?
+         UNION ALL
+         SELECT d.parent_id FROM docs d JOIN up u ON d.id = u.id WHERE d.parent_id IS NOT NULL
+       )
+       UPDATE docs SET updated_at = ? WHERE id IN (SELECT id FROM up)`,
+    )
+      .bind(id, nowIso())
+      .run()
+  }
   return c.json({ ok: true })
 })
 
@@ -1284,7 +1377,22 @@ app.delete('/api/docs/:id', requireUser, async (c: Context<AppEnv>) => {
     return jsonError('只有创建者或管理员可以删除该文档', 403)
   }
 
-  // 递归删除子节点（文件夹）
+  // 递归收集子节点（文件夹/文档容器）
+  const tree = await c.env.DB.prepare(
+    `WITH RECURSIVE tree(id) AS (
+       SELECT ?
+       UNION ALL
+       SELECT d.id FROM docs d JOIN tree t ON d.parent_id = t.id
+     )
+     SELECT id FROM tree`,
+  )
+    .bind(id)
+    .all<{ id: number }>()
+  const ids = tree.results.map((r) => Number(r.id))
+  if (!ids.length) return jsonError('文档不存在', 404)
+  const ph = ids.map(() => '?').join(',')
+
+  // 递归删除文档节点
   await c.env.DB.prepare(
     `WITH RECURSIVE tree(id) AS (
        SELECT ?
@@ -1295,6 +1403,9 @@ app.delete('/api/docs/:id', requireUser, async (c: Context<AppEnv>) => {
   )
     .bind(id)
     .run()
+  // 级联清理文档评论与相关通知
+  await c.env.DB.prepare(`DELETE FROM doc_comments WHERE doc_id IN (${ph})`).bind(...ids).run()
+  await c.env.DB.prepare(`DELETE FROM notifications WHERE doc_id IN (${ph})`).bind(...ids).run()
   return c.json({ ok: true })
 })
 

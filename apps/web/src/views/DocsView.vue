@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // 文档中心
-// - /docs（无参数）：文档卡片流首页（全部/我的），顶栏可新建文档
-// - /docs/:id：阅读页（左文件树 | 中内容含封面/概括/大纲 | 右大纲）；作者/管理员可编辑
-// - 编辑模式：Markdown 编辑 + 封面/概括设置，保存后返回阅读
+// - /docs：顶层「文档」卡片流（全部/我的）；点“新建文档”创建一篇独立文档（容器，可命名+封面+概括）
+// - /docs/:id：该文档的工作台——文档头（封面/作者/设置/删除）+ 左侧本篇文档自己的文件树
+//               （文件=内容页，文件夹=归档），文件正文带大纲/评论；每篇文档彼此独立，互不合并
+// - ?file=：直接定位某篇文件（内容页）；文件/内部文件夹的旧链接会自动跳到所属文档
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '@/api'
@@ -29,25 +30,33 @@ const router = useRouter()
 const auth = useAuthStore()
 
 // ── 状态 ──
-const tree = ref<DocNode[]>([])
+const tree = ref<DocNode[]>([]) // 整棵树（文档 + 内部文件/文件夹）
 const loading = ref(true)
 const error = ref('')
-const current = ref<DocDetail | null>(null)
+const doc = ref<DocDetail | null>(null) // 当前打开的顶层「文档」（容器）
+const file = ref<DocDetail | null>(null) // 文档中正在查看/编辑的「文件」（内容页）
 const editing = ref(false)
 const expanded = ref<Set<number>>(new Set())
 const editContent = ref('')
-const editCover = ref('')
-const editSummary = ref('')
 const saving = ref(false)
 const saveMsg = ref('')
 const editError = ref('')
 const createOpen = ref(false)
-const createType = ref<'file' | 'folder'>('file')
+const createType = ref<'doc' | 'file' | 'folder'>('doc')
 const createParent = ref<number | null>(null)
 const createName = ref('')
+const createCover = ref('')
+const createSummary = ref('')
 const creating = ref(false)
 const renamingId = ref<number | null>(null)
 const renameName = ref('')
+// 文档设置（改名/封面/概括）
+const settingOpen = ref(false)
+const settingName = ref('')
+const settingCover = ref('')
+const settingSummary = ref('')
+const settingSaving = ref(false)
+const coverBusy = ref(false)
 
 // ── 首页文档流 ──
 const feedItems = ref<DocListItem[]>([])
@@ -56,6 +65,22 @@ const feedScope = ref<'all' | 'mine'>('all') // 我的 / 全部
 const feedTotal = ref(0)
 const feedPage = ref(1)
 const FEED_SIZE = 12
+
+const currentId = computed(() => {
+  const p = route.params.id
+  return p ? Number(p) : null
+})
+const fileId = computed(() => {
+  const f = route.query.file
+  return f ? Number(f) : null
+})
+const canCreate = computed(() => auth.isLoggedIn)
+const canManageDoc = computed(
+  () => !!doc.value && !!auth.user && (auth.isAdmin || doc.value.author_id === auth.user.id),
+)
+const canManageFile = computed(
+  () => !!file.value && !!auth.user && (auth.isAdmin || file.value.author_id === auth.user.id),
+)
 
 // 大纲
 interface TocItem {
@@ -70,44 +95,24 @@ let tocObserver: MutationObserver | null = null
 let tocTimer: number | null = null
 let tocJumpUntil = 0
 
-const currentId = computed(() => {
-  const p = route.params.id
-  return p ? Number(p) : null
-})
-const canCreate = computed(() => auth.isLoggedIn)
-
 function canManageNode(n: DocNode) {
   return !!auth.user && (auth.isAdmin || n.author_id === auth.user.id)
 }
-const canManageCurrent = computed(() => !!current.value && canManageNode(current.value))
+// 树中当前高亮的文件
+const activeNodeId = computed<number | null>(() => file.value?.id ?? null)
 
-const activeNodeId = ref<number | null>(null)
-
-const rootNodes = computed(() =>
-  tree.value
-    .filter((x) => x.parent_id === null)
-    .sort((a, b) =>
-      a.is_folder === b.is_folder ? a.title.localeCompare(b.title, 'zh-CN') : a.is_folder ? -1 : 1,
-    ),
+// 本篇文档的直接子节点（工作台左侧树；仅属于当前文档，与其他文档完全隔离）
+const docChildren = computed(() =>
+  doc.value
+    ? tree.value
+        .filter((x) => x.parent_id === doc.value!.id)
+        .sort((a, b) =>
+          a.is_folder === b.is_folder ? a.title.localeCompare(b.title, 'zh-CN') : a.is_folder ? -1 : 1,
+        )
+    : [],
 )
 
-// ── 树操作 ──
-function toggleFolder(id: number) {
-  const s = new Set(expanded.value)
-  if (s.has(id)) s.delete(id)
-  else s.add(id)
-  expanded.value = s
-}
-
-async function loadTree() {
-  try {
-    const data = await api.get<{ items: DocNode[] }>('/api/docs')
-    tree.value = data.items
-  } catch (e) {
-    error.value = (e as Error).message
-  }
-}
-
+// ── 首页文档流 ──
 async function loadFeed(reset = true) {
   if (feedLoading.value) return
   if (reset) {
@@ -136,36 +141,55 @@ function switchScope(s: 'all' | 'mine') {
   loadFeed(true)
 }
 
-// ── 文档打开 ──
-async function openDoc(id: number | null) {
-  activeNodeId.value = id
+async function loadTree() {
+  try {
+    const data = await api.get<{ items: DocNode[] }>('/api/docs')
+    tree.value = data.items
+  } catch (e) {
+    error.value = (e as Error).message
+  }
+}
+
+// ── 打开流程 ──
+// 沿父链找到某节点所属的顶层文档（is_folder=1 且 parent_id IS NULL）
+function findTopDocId(node: DocNode): number | null {
+  let cur: DocNode | null = node
+  let guard = 0
+  while (cur && cur.parent_id != null && guard++ < 50) {
+    cur = tree.value.find((n) => n.id === cur!.parent_id) ?? null
+  }
+  if (cur && cur.is_folder === 1 && cur.parent_id === null) return cur.id
+  return null
+}
+
+function clearFile() {
+  file.value = null
+  editing.value = false
+  saveMsg.value = ''
   tocItems.value = []
   activeToc.value = -1
-  if (id == null) {
-    current.value = null
-    editing.value = false
-    return
-  }
+}
+
+async function loadFileDetail(id: number) {
+  if (doc.value == null || id == null) return
   loading.value = true
   error.value = ''
   try {
     const data = await api.get<{ doc: DocDetail }>(`/api/docs/${id}`)
-    current.value = data.doc
-    if (data.doc.is_folder === 1) {
-      expanded.value.add(id)
-      router.replace({ name: 'docs' })
-      current.value = null
+    if (!data.doc || data.doc.is_folder === 1) {
+      expanded.value.add(id) // 文件夹：只负责展开
+      clearFile()
       return
     }
+    file.value = data.doc
     editContent.value = data.doc.content
-    editCover.value = data.doc.cover
-    editSummary.value = data.doc.summary
     editing.value = false
     saveMsg.value = ''
-    // 展开祖先
+    // 展开祖先（文件夹链）
     const ancestors = new Set<number>()
     let p = data.doc.parent_id
-    while (p != null) {
+    let guard = 0
+    while (p != null && guard++ < 50) {
       ancestors.add(p)
       const par = tree.value.find((n) => n.id === p)
       p = par?.parent_id ?? null
@@ -175,24 +199,94 @@ async function openDoc(id: number | null) {
     scanToc()
   } catch (e) {
     error.value = (e as Error).message
+    clearFile()
   } finally {
     loading.value = false
   }
 }
 
-async function clickNode(n: DocNode) {
+async function openRoute() {
+  const id = currentId.value
+  error.value = ''
+  clearFile()
+  if (id == null) {
+    doc.value = null
+    await loadFeed(true)
+    return
+  }
+  if (!tree.value.length) await loadTree()
+
+  // 找到 id 对应节点；树外数据（异常/并发）则沿父链拉取判断
+  let node = tree.value.find((n) => n.id === id) ?? null
+  if (!node) {
+    let cur: DocDetail | null = null
+    let nextId: number | null = id
+    for (let i = 0; i < 6 && nextId != null; i++) {
+      try {
+        const data: { doc: DocDetail | null } = await api.get<{ doc: DocDetail }>(`/api/docs/${nextId}`)
+        cur = data.doc
+        if (!cur) break
+        node = tree.value.find((n) => n.id === cur!.id) ?? null
+        if (node) break
+        nextId = cur.parent_id
+      } catch {
+        break
+      }
+    }
+    if (!node || !cur) {
+      error.value = '内容不存在或已被删除'
+      router.replace('/docs')
+      return
+    }
+    // 树未加载成功时直接用详情充当节点
+    node = cur
+  }
+
+  if (node.is_folder === 1 && node.parent_id === null) {
+    // 顶层文档 → 工作台
+    loading.value = true
+    try {
+      const data = await api.get<{ doc: DocDetail }>(`/api/docs/${node.id}`)
+      doc.value = data.doc
+    } catch (e) {
+      error.value = (e as Error).message
+      doc.value = null
+      router.replace('/docs')
+    } finally {
+      loading.value = false
+    }
+    if (fileId.value != null) await loadFileDetail(fileId.value)
+  } else {
+    // 文件 / 内部文件夹：重定向到所属文档
+    const cid = findTopDocId(node)
+    if (cid == null) {
+      error.value = '这篇内容不属于任何文档'
+      router.replace('/docs')
+      return
+    }
+    if (node.is_folder === 1) router.replace(`/docs/${cid}`)
+    else router.replace(`/docs/${cid}?file=${node.id}`)
+  }
+}
+
+// ── 树操作 ──
+function toggleFolder(id: number) {
+  const s = new Set(expanded.value)
+  if (s.has(id)) s.delete(id)
+  else s.add(id)
+  expanded.value = s
+}
+
+function clickNode(n: DocNode) {
   if (n.is_folder === 1) {
     toggleFolder(n.id)
     return
   }
-  if (n.id !== current.value?.id) {
-    router.push(`/docs/${n.id}`)
-  } else if (canManageNode(n)) {
-    enterEdit()
-  }
+  if (doc.value == null) return
+  router.push({ path: `/docs/${doc.value.id}`, query: { file: String(n.id) } })
 }
 
-// ── 大纲（与文章详情页一致：扫描标题、点击跳转、滚动高亮）──
+// ── 大纲（扫描标题/点击跳转/滚动高亮）──
 function scanToc() {
   const root = readContentRef.value
   if (!root) return
@@ -253,35 +347,27 @@ function initTocObserver() {
   tocObserver.observe(readContentRef.value, { childList: true, subtree: true })
 }
 
-// ── 编辑 ──
+// ── 文件编辑 ──
 function enterEdit() {
-  if (!current.value || current.value.is_folder === 1 || !canManageCurrent.value) return
-  editContent.value = current.value.content
-  editCover.value = current.value.cover
-  editSummary.value = current.value.summary
+  if (!file.value || file.value.is_folder === 1 || !canManageFile.value) return
+  editContent.value = file.value.content
   editError.value = ''
   editing.value = true
 }
 
 async function saveDoc() {
-  if (!current.value) return
+  if (!file.value) return
   saving.value = true
   editError.value = ''
   try {
-    await api.patch(`/api/docs/${current.value.id}`, {
+    await api.patch(`/api/docs/${file.value.id}`, {
       content: editContent.value,
-      cover: editCover.value.trim(),
-      summary: editSummary.value.trim(),
     })
-    current.value = {
-      ...current.value,
-      content: editContent.value,
-      cover: editCover.value.trim(),
-      summary: editSummary.value.trim(),
-    }
+    file.value = { ...file.value, content: editContent.value }
     editing.value = false
     saveMsg.value = '已保存 ✓'
     setTimeout(() => (saveMsg.value = ''), 2500)
+    refreshDocMeta()
     await nextTick()
     scanToc()
   } catch (e) {
@@ -291,35 +377,50 @@ async function saveDoc() {
   }
 }
 
-// 封面上传
-const coverInput = ref<HTMLInputElement | null>(null)
-const coverUploading = ref(false)
-async function onPickCover(e: Event) {
+// 重新拉取文档头信息（后端会联动刷新文档的更新时间）
+function refreshDocMeta() {
+  if (!doc.value) return
+  api
+    .get<{ doc: DocDetail }>(`/api/docs/${doc.value.id}`)
+    .then((d) => {
+      doc.value = d.doc
+    })
+    .catch(() => {})
+}
+
+// ── 封面上传（新建文档 / 文档设置共用）──
+const createCoverInput = ref<HTMLInputElement | null>(null)
+const settingCoverInput = ref<HTMLInputElement | null>(null)
+
+async function onPickCover(e: Event, target: 'create' | 'setting') {
   const input = e.target as HTMLInputElement
-  const file = input.files?.[0]
+  const f = input.files?.[0]
   input.value = ''
-  if (!file) return
-  coverUploading.value = true
+  if (!f) return
+  coverBusy.value = true
   editError.value = ''
   try {
     const fd = new FormData()
-    fd.append('file', file)
+    fd.append('file', f)
     const res = await fetch('/api/upload', { method: 'POST', body: fd, credentials: 'include' })
     const data = await res.json()
     if (!res.ok) throw new Error(data.error ?? '上传失败')
-    editCover.value = data.url
+    if (target === 'create') createCover.value = data.url
+    else settingCover.value = data.url
   } catch (err) {
     editError.value = (err as Error).message
   } finally {
-    coverUploading.value = false
+    coverBusy.value = false
   }
 }
 
-// ── 新建 ──
-function openCreate(type: 'file' | 'folder', parentId: number | null) {
+// ── 新建（doc=顶层文档 / file=内容页 / folder=文件夹）──
+function openCreate(type: 'doc' | 'file' | 'folder', parentId: number | null) {
   createType.value = type
   createParent.value = parentId
   createName.value = ''
+  createCover.value = ''
+  createSummary.value = ''
   editError.value = ''
   createOpen.value = true
 }
@@ -330,20 +431,35 @@ async function doCreate() {
   creating.value = true
   editError.value = ''
   try {
-    const res = await api.post<{ ok: boolean; id: number }>('/api/docs', {
-      title,
-      is_folder: createType.value === 'folder',
-      parent_id: createParent.value,
-      content: '',
-    })
-    createOpen.value = false
-    if (createParent.value != null) expanded.value.add(createParent.value)
-    await loadTree()
-    if (createType.value === 'file') {
-      await openDoc(res.id)
-      editing.value = true
+    if (createType.value === 'doc') {
+      const res = await api.post<{ ok: boolean; id: number }>('/api/docs', {
+        title,
+        is_folder: true,
+        parent_id: null,
+        content: '',
+        cover: createCover.value.trim(),
+        summary: createSummary.value.trim(),
+      })
+      createOpen.value = false
+      await loadTree()
+      router.push(`/docs/${res.id}`)
     } else {
-      await loadFeed(true)
+      const isFolder = createType.value === 'folder'
+      const res = await api.post<{ ok: boolean; id: number }>('/api/docs', {
+        title,
+        is_folder: isFolder,
+        parent_id: createParent.value,
+        content: '',
+      })
+      createOpen.value = false
+      if (createParent.value != null) expanded.value.add(createParent.value)
+      await loadTree()
+      if (isFolder) {
+        expanded.value.add(res.id)
+      } else if (doc.value) {
+        await loadFileDetail(res.id)
+        editing.value = true
+      }
     }
   } catch (e) {
     editError.value = (e as Error).message
@@ -352,7 +468,53 @@ async function doCreate() {
   }
 }
 
-// ── 重命名 / 删除 ──
+// ── 文档设置（改名 / 封面 / 概括 / 删除）──
+function openSetting() {
+  if (!doc.value || !canManageDoc.value) return
+  settingName.value = doc.value.title
+  settingCover.value = doc.value.cover || ''
+  settingSummary.value = doc.value.summary || ''
+  editError.value = ''
+  settingOpen.value = true
+}
+
+async function saveSetting() {
+  if (!doc.value || settingSaving.value) return
+  const title = settingName.value.trim()
+  if (!title) {
+    editError.value = '名称不能为空'
+    return
+  }
+  settingSaving.value = true
+  editError.value = ''
+  try {
+    await api.patch(`/api/docs/${doc.value.id}`, {
+      title,
+      cover: settingCover.value.trim(),
+      summary: settingSummary.value.trim(),
+    })
+    if (doc.value) doc.value = { ...doc.value, title, cover: settingCover.value.trim(), summary: settingSummary.value.trim() }
+    settingOpen.value = false
+    await loadTree()
+  } catch (e) {
+    editError.value = (e as Error).message
+  } finally {
+    settingSaving.value = false
+  }
+}
+
+async function removeDoc() {
+  if (!doc.value) return
+  if (!confirm(`确定删除文档「${doc.value.title}」吗？文档内全部文件与文件夹都会一起删除，此操作不可恢复。`)) return
+  try {
+    await api.delete(`/api/docs/${doc.value.id}`)
+    router.push('/docs')
+  } catch (e) {
+    error.value = (e as Error).message
+  }
+}
+
+// ── 重命名 / 删除树内节点（文件与文件夹）──
 function startRename(n: DocNode) {
   renamingId.value = n.id
   renameName.value = n.title
@@ -369,31 +531,28 @@ async function doRename() {
   renamingId.value = null
   try {
     await api.patch(`/api/docs/${id}`, { title })
-    if (current.value?.id === id) current.value = { ...current.value, title }
+    if (file.value?.id === id) file.value = { ...file.value, title }
     await loadTree()
-    await loadFeed(true)
+    refreshDocMeta()
   } catch (e) {
     editError.value = (e as Error).message
   }
 }
 
 async function removeNode(n: DocNode) {
-  const what = n.is_folder === 1 ? `文件夹「${n.title}」及其全部内容` : `文档「${n.title}」`
+  const what = n.is_folder === 1 ? `文件夹「${n.title}」及其全部内容` : `文件「${n.title}」`
   if (!confirm(`确定删除${what}吗？此操作不可恢复。`)) return
   try {
     await api.delete(`/api/docs/${n.id}`)
-    if (current.value?.id === n.id) {
-      current.value = null
-      editing.value = false
-    }
+    if (file.value?.id === n.id) clearFile()
     await loadTree()
-    await loadFeed(true)
+    refreshDocMeta()
   } catch (e) {
     editError.value = (e as Error).message
   }
 }
 
-// ── 评论区 ──
+// ── 评论区（针对文件）──
 interface DocComment {
   id: number
   parent_id: number | null
@@ -408,7 +567,6 @@ const commentText = ref('')
 const commenting = ref(false)
 const commentError = ref('')
 const replyTo = ref<DocComment | null>(null)
-// 评论弹窗开关（与文章评论区一致）
 const commentsModal = ref(false)
 
 function openDocComments() {
@@ -448,13 +606,13 @@ function canDeleteDocComment(c: DocComment) {
   if (!auth.isLoggedIn) return false
   if (auth.isAdmin) return true
   if (auth.user?.username === c.username) return true
-  return !!current.value && auth.user?.username === current.value.author_username
+  return !!file.value && auth.user?.username === file.value.author_username
 }
 
 async function loadDocComments() {
-  if (!current.value) return
+  if (!file.value) return
   try {
-    const data = await api.get<{ items: DocComment[] }>(`/api/docs/${current.value.id}/comments`)
+    const data = await api.get<{ items: DocComment[] }>(`/api/docs/${file.value.id}/comments`)
     docComments.value = data.items
   } catch {
     docComments.value = []
@@ -471,7 +629,7 @@ function startReplyComment(c: DocComment) {
 }
 
 async function postDocComment() {
-  if (!current.value) return
+  if (!file.value) return
   commentError.value = ''
   const content = commentText.value.trim()
   if (!content) {
@@ -480,7 +638,7 @@ async function postDocComment() {
   }
   commenting.value = true
   try {
-    await api.post(`/api/docs/${current.value.id}/comments`, {
+    await api.post(`/api/docs/${file.value.id}/comments`, {
       content,
       parent_id: replyTo.value?.id ?? null,
     })
@@ -513,7 +671,7 @@ function fmtTime(iso: string) {
   return new Date(iso).toLocaleDateString('zh-CN', { year: 'numeric', month: 'short', day: 'numeric' })
 }
 
-// provide 树 API
+// provide 树 API（DocTreeNode 使用）
 provide<DocTreeApi>('doc-tree', {
   tree,
   expanded,
@@ -529,20 +687,36 @@ provide<DocTreeApi>('doc-tree', {
   removeNode,
 })
 
+// ── 路由监听 ──
 watch(
   () => route.params.id,
-  async (id) => {
-    const nid = id ? Number(id) : null
-    await openDoc(nid)
-    if (nid == null) loadFeed(true)
+  async () => {
+    await openRoute()
   },
 )
-
 watch(
-  () => current.value?.id,
+  () => route.query.file,
+  async (f) => {
+    if (currentId.value == null) return
+    const fid = f ? Number(f) : null
+    if (fid != null && fid > 0) await loadFileDetail(fid)
+    else clearFile()
+  },
+)
+watch(
+  () => file.value?.id,
   async (id) => {
-    if (id != null) {
-      await loadDocComments()
+    if (id != null) await loadDocComments()
+  },
+)
+// 阅读内容渲染后扫描大纲
+watch(
+  () => [file.value?.content, editing.value],
+  async () => {
+    if (file.value && !editing.value) {
+      await nextTick()
+      initTocObserver()
+      scanToc()
     }
   },
 )
@@ -552,12 +726,9 @@ onMounted(async () => {
   window.addEventListener('scroll', onTocScroll, { passive: true })
   try {
     await loadTree()
-    await openDoc(currentId.value)
-    if (currentId.value == null) {
-      // 支持 /docs?mine=1 → 我的文档
-      if (route.query.mine === '1' && auth.isLoggedIn) {
-        feedScope.value = 'mine'
-      }
+    await openRoute()
+    if (currentId.value == null && route.query.mine === '1' && auth.isLoggedIn) {
+      feedScope.value = 'mine'
       await loadFeed(true)
     }
   } catch (e) {
@@ -573,33 +744,21 @@ onBeforeUnmount(() => {
   if (tocTimer !== null) window.clearTimeout(tocTimer)
   if (tocRaf) cancelAnimationFrame(tocRaf)
 })
-
-// 阅读内容渲染完成后扫描大纲
-watch(
-  () => [current.value?.content, editing.value],
-  async () => {
-    if (current.value && !editing.value) {
-      await nextTick()
-      initTocObserver()
-      scanToc()
-    }
-  },
-)
 </script>
 
 <template>
   <div class="container docs-wide">
     <div v-if="error" class="alert alert-error">{{ error }}</div>
 
-    <!-- ── 文档首页：卡片流 + 文件树管理 ── -->
+    <!-- ── 文档首页：顶层文档卡片流 ── -->
     <div v-if="currentId == null" class="docs-home">
       <div class="docs-home-head">
         <h1 class="docs-home-title">📚 文档中心</h1>
         <div v-if="canCreate" class="docs-home-actions">
-          <button class="btn btn-sm" @click="openCreate('file', null)"><Icon name="plus" :size="13" /> 新建文档</button>
+          <button class="btn btn-sm" @click="openCreate('doc', null)"><Icon name="plus" :size="13" /> 新建文档</button>
         </div>
       </div>
-      <p class="muted docs-home-sub">每个人都能创建自己的文档；作者与管理员可编辑</p>
+      <p class="muted docs-home-sub">每篇文档都是独立的：可以给它命名、设置封面与概括，把文件、文件夹整理在文档内部</p>
 
       <!-- 视图切换 -->
       <div class="docs-tabs">
@@ -640,148 +799,171 @@ watch(
       </div>
     </div>
 
-    <!-- ── 阅读/编辑：树 + 内容（+ 大纲） ── -->
-    <div v-else class="docs-layout" :class="{ 'has-toc': current && !editing }">
-      <!-- 左：文件树 -->
-      <aside class="docs-side">
-        <div class="docs-side-head">
-          <span class="docs-side-title">📚 文档</span>
-          <div v-if="canCreate" class="docs-create-actions">
-            <button class="docs-icon-btn" type="button" title="新建文件" @click="openCreate('file', null)">
-              <Icon name="plus" :size="13" />
-              文件
-            </button>
+    <!-- ── 文档工作台：某篇顶层文档 ── -->
+    <div v-else-if="doc" class="docs-ws">
+      <!-- 文档头 -->
+      <div class="card docs-mast">
+        <router-link class="docs-back" to="/docs"><Icon name="arrowLeft" :size="14" /> 文档中心</router-link>
+        <div class="docs-mast-row">
+          <div v-if="doc.cover" class="docs-mast-cover">
+            <img :src="doc.cover" alt="" loading="lazy" decoding="async" />
           </div>
-        </div>
-
-        <div v-if="!loading && !tree.length" class="docs-empty muted">
-          还没有任何文档<br />登录后可新建文件或文件夹
-        </div>
-
-        <nav v-else class="docs-tree">
-          <DocTreeNode v-for="n in rootNodes" :key="n.id" :node="n" :depth="0" />
-        </nav>
-      </aside>
-
-      <!-- 中：内容 -->
-      <main class="docs-main">
-        <div v-if="loading" class="loading"><span class="spinner"></span></div>
-
-        <!-- 编辑模式 -->
-        <div v-else-if="editing && current" class="docs-edit">
-          <div class="docs-edit-head">
-            <h1 class="docs-title" style="margin-bottom: 0">{{ current.title }}</h1>
-            <div class="docs-edit-actions">
-              <button class="btn btn-sm btn-primary" :disabled="saving" @click="saveDoc">
-                {{ saving ? '保存中…' : '保存' }}
-              </button>
-              <button class="btn btn-sm" @click="editing = false">取消</button>
-            </div>
-          </div>
-          <div v-if="saveMsg" class="alert alert-success" style="margin-bottom: 10px">{{ saveMsg }}</div>
-          <div v-if="editError" class="alert alert-error" style="margin-bottom: 10px">{{ editError }}</div>
-
-          <!-- 元信息：封面 + 概括 -->
-          <div class="docs-edit-meta card">
-            <div class="form-item">
-              <label>封面图（可选）</label>
-              <div class="cover-row">
-                <input v-model="editCover" class="input" placeholder="图片 URL，或点击右侧上传" />
-                <button class="btn btn-sm" type="button" :disabled="coverUploading" @click="coverInput?.click()">
-                  {{ coverUploading ? '上传中…' : '上传图片' }}
-                </button>
-                <input ref="coverInput" type="file" accept="image/*" hidden @change="onPickCover" />
-              </div>
-              <img v-if="editCover" :src="editCover" class="cover-preview" alt="封面预览" loading="lazy" />
-            </div>
-            <div class="form-item" style="margin-bottom: 0">
-              <label>概括（可选，首页卡片展示）</label>
-              <input v-model="editSummary" class="input" placeholder="一句话介绍这份文档" maxlength="300" />
-            </div>
-          </div>
-
-          <MarkdownEditor v-model="editContent" />
-        </div>
-
-        <!-- 阅读模式 -->
-        <div v-else-if="current" class="docs-read">
-          <div v-if="current.cover" class="docs-cover">
-            <img :src="current.cover" alt="" />
-          </div>
-          <h1 class="docs-title">{{ current.title }}</h1>
-
-          <!-- 作者信息条（文章式） -->
-          <div class="docs-author-bar">
-            <router-link :to="`/user/${current.author_username}`" class="docs-author-link">
-              <img
-                v-if="current.author_avatar"
-                :src="current.author_avatar"
-                class="docs-bar-avatar"
-                alt=""
-                loading="lazy"
-                decoding="async"
-              />
-              <span v-else class="docs-bar-avatar docs-bar-avatar-fallback">
-                {{ current.author_name.slice(0, 1) }}
-              </span>
-              <span class="docs-bar-info">
-                <span class="docs-bar-name">
-                  {{ current.author_name }}
-                  <span
-                    class="badge"
-                    :class="current.author_role === 'admin' ? 'badge-blue' : 'badge-gray'"
-                  >
-                    {{ current.author_role === 'admin' ? '管理员' : '成员' }}
+          <div class="docs-mast-body">
+            <h1 class="docs-title docs-mast-title">{{ doc.title }}</h1>
+            <p v-if="doc.summary" class="docs-mast-summary">{{ doc.summary }}</p>
+            <div class="docs-author-bar">
+              <router-link :to="`/user/${doc.author_username}`" class="docs-author-link">
+                <img
+                  v-if="doc.author_avatar"
+                  :src="doc.author_avatar"
+                  class="docs-bar-avatar"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+                <span v-else class="docs-bar-avatar docs-bar-avatar-fallback">{{ doc.author_name.slice(0, 1) }}</span>
+                <span class="docs-bar-info">
+                  <span class="docs-bar-name">
+                    {{ doc.author_name }}
+                    <span class="badge" :class="doc.author_role === 'admin' ? 'badge-blue' : 'badge-gray'">
+                      {{ doc.author_role === 'admin' ? '管理员' : '成员' }}
+                    </span>
                   </span>
+                  <span class="mono docs-bar-username">@{{ doc.author_username }}</span>
                 </span>
-                <span class="mono docs-bar-username">@{{ current.author_username }}</span>
+              </router-link>
+              <span v-if="doc.author_signature" class="docs-bar-signature">{{ doc.author_signature }}</span>
+              <span class="muted docs-bar-time">更新于 {{ fmtTime(doc.updated_at) }}</span>
+              <span v-if="canManageDoc" class="docs-mast-actions">
+                <button class="btn btn-sm" title="设置名称、封面与概括" @click="openSetting">
+                  <Icon name="pen" :size="13" /> 设置
+                </button>
+                <button class="btn btn-sm btn-danger" @click="removeDoc">
+                  <Icon name="trash" :size="13" /> 删除文档
+                </button>
               </span>
-            </router-link>
-            <p v-if="current.author_signature" class="docs-bar-signature">
-              {{ current.author_signature }}
-            </p>
-            <span class="muted docs-bar-time">更新于 {{ fmtTime(current.updated_at) }}</span>
-            <span class="docs-bar-actions">
-              <button class="btn btn-sm" type="button" @click="openDocComments">
-                <Icon name="message" :size="14" />
-                查看评论
-                <span v-if="docComments.length" class="comments-count">{{ docComments.length }}</span>
-              </button>
-              <button v-if="canManageCurrent" class="btn btn-sm btn-primary" @click="enterEdit">
-                <Icon name="pen" :size="13" />
-                编辑
-              </button>
-            </span>
-          </div>
-
-          <p v-if="current.summary" class="docs-summary">{{ current.summary }}</p>
-          <div ref="readContentRef" class="docs-content">
-            <MarkdownViewer :content="current.content || '（空白文档）'" />
+            </div>
           </div>
         </div>
-      </main>
+      </div>
 
-      <!-- 右：大纲（阅读模式，与文章一致） -->
-      <aside v-if="current && !editing && tocItems.length" class="docs-toc-side">
-        <p class="toc-title">本页大纲</p>
-        <nav class="toc-nav">
-          <a
-            v-for="(item, i) in tocItems"
-            :key="i"
-            href="#"
-            class="toc-item"
-            :class="{ active: i === activeToc }"
-            :style="{ paddingLeft: `${8 + (item.level - 1) * 14}px` }"
-            :title="item.text"
-            @click.prevent="jumpToHeading(item)"
-          >
-            {{ item.text }}
-          </a>
-        </nav>
-      </aside>
+      <div class="docs-layout" :class="{ 'has-toc': file && !editing && tocItems.length }">
+        <!-- 左：本篇文档内部的文件树 -->
+        <aside class="docs-side">
+          <div class="docs-side-head">
+            <span class="docs-side-title">📄 本篇内容</span>
+            <div v-if="canManageDoc" class="docs-create-actions">
+              <button class="docs-icon-btn" type="button" title="新建文件（内容页）" @click="openCreate('file', doc.id)">
+                <Icon name="plus" :size="13" /> 文件
+              </button>
+              <button class="docs-icon-btn" type="button" title="新建文件夹" @click="openCreate('folder', doc.id)">
+                <Icon name="folder" :size="13" /> 文件夹
+              </button>
+            </div>
+          </div>
+
+          <div v-if="!loading && !docChildren.length" class="docs-empty muted">
+            <template v-if="canManageDoc">这篇文档还是空的<br />点上方新建「文件」开始写作，或用「文件夹」归档整理</template>
+            <template v-else>这篇文档还没有内容</template>
+          </div>
+
+          <nav v-else class="docs-tree">
+            <DocTreeNode v-for="n in docChildren" :key="n.id" :node="n" :depth="0" />
+          </nav>
+        </aside>
+
+        <!-- 中：内容 -->
+        <main class="docs-main">
+          <div v-if="loading" class="loading"><span class="spinner"></span></div>
+
+          <!-- 空态：未选择文件 -->
+          <div v-else-if="!file" class="docs-file-empty">
+            <Icon name="fileText" :size="40" />
+            <p>从左侧选择一篇文件查看内容</p>
+            <p v-if="canManageDoc" class="muted">也可以点左侧「文件」新建一篇，开始写作</p>
+          </div>
+
+          <!-- 编辑模式 -->
+          <div v-else-if="editing" class="docs-edit">
+            <div class="docs-edit-head">
+              <h2 class="docs-file-title">{{ file.title }}</h2>
+              <div class="docs-edit-actions">
+                <button class="btn btn-sm btn-primary" :disabled="saving" @click="saveDoc">
+                  {{ saving ? '保存中…' : '保存' }}
+                </button>
+                <button class="btn btn-sm" @click="editing = false">取消</button>
+              </div>
+            </div>
+            <div v-if="saveMsg" class="alert alert-success" style="margin-bottom: 10px">{{ saveMsg }}</div>
+            <div v-if="editError" class="alert alert-error" style="margin-bottom: 10px">{{ editError }}</div>
+            <MarkdownEditor v-model="editContent" />
+          </div>
+
+          <!-- 文件阅读模式 -->
+          <div v-else class="docs-read">
+            <h2 class="docs-file-title">{{ file.title }}</h2>
+            <div class="docs-author-bar">
+              <router-link :to="`/user/${file.author_username}`" class="docs-author-link">
+                <img
+                  v-if="file.author_avatar"
+                  :src="file.author_avatar"
+                  class="docs-bar-avatar"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+                <span v-else class="docs-bar-avatar docs-bar-avatar-fallback">{{ file.author_name.slice(0, 1) }}</span>
+                <span class="docs-bar-info">
+                  <span class="docs-bar-name">
+                    {{ file.author_name }}
+                    <span class="badge" :class="file.author_role === 'admin' ? 'badge-blue' : 'badge-gray'">
+                      {{ file.author_role === 'admin' ? '管理员' : '成员' }}
+                    </span>
+                  </span>
+                  <span class="mono docs-bar-username">@{{ file.author_username }}</span>
+                </span>
+              </router-link>
+              <p v-if="file.author_signature" class="docs-bar-signature">{{ file.author_signature }}</p>
+              <span class="muted docs-bar-time">更新于 {{ fmtTime(file.updated_at) }}</span>
+              <span class="docs-bar-actions">
+                <button class="btn btn-sm" type="button" @click="openDocComments">
+                  <Icon name="message" :size="14" />
+                  查看评论
+                  <span v-if="docComments.length" class="comments-count">{{ docComments.length }}</span>
+                </button>
+                <button v-if="canManageFile" class="btn btn-sm btn-primary" @click="enterEdit">
+                  <Icon name="pen" :size="13" /> 编辑
+                </button>
+              </span>
+            </div>
+            <div ref="readContentRef" class="docs-content">
+              <MarkdownViewer :content="file.content || '（空白文件）'" />
+            </div>
+          </div>
+        </main>
+
+        <!-- 右：大纲（文件阅读模式） -->
+        <aside v-if="file && !editing && tocItems.length" class="docs-toc-side">
+          <p class="toc-title">本页大纲</p>
+          <nav class="toc-nav">
+            <a
+              v-for="(item, i) in tocItems"
+              :key="i"
+              href="#"
+              class="toc-item"
+              :class="{ active: i === activeToc }"
+              :style="{ paddingLeft: `${8 + (item.level - 1) * 14}px` }"
+              :title="item.text"
+              @click.prevent="jumpToHeading(item)"
+            >
+              {{ item.text }}
+            </a>
+          </nav>
+        </aside>
+      </div>
     </div>
 
-    <!-- 评论弹窗（与文章评论区一致） -->
+    <!-- 评论弹窗（针对当前文件） -->
     <teleport to="body">
       <transition name="modal">
         <div v-if="commentsModal" class="cm-mask" @click.self="commentsModal = false">
@@ -890,24 +1072,87 @@ watch(
       <transition name="modal">
         <div v-if="createOpen" class="create-mask" @click.self="createOpen = false">
           <div class="create-modal">
-            <h3>{{ createType === 'folder' ? '新建文件夹' : '新建文档' }}</h3>
+            <h3>
+              {{ createType === 'doc' ? '新建文档' : createType === 'folder' ? '新建文件夹' : '新建文件' }}
+            </h3>
             <p class="muted" style="font-size: 13px; margin: 4px 0 12px">
-              {{ createParent == null ? '创建在文档根目录' : '创建在所选文件夹内' }}
+              {{
+                createType === 'doc'
+                  ? '文档是独立的一本，稍后可以在里面新建文件与文件夹'
+                  : createParent == null
+                    ? '创建在文档根目录'
+                    : '创建在所选文件夹内'
+              }}
             </p>
             <input
               v-model="createName"
               class="input"
-              :placeholder="createType === 'folder' ? '文件夹名称' : '文档名称（如 使用指南）'"
+              :placeholder="createType === 'doc' ? '文档名称（如 学习笔记）' : createType === 'folder' ? '文件夹名称' : '文件名称（如 使用指南）'"
               maxlength="60"
               autofocus
               @keyup.enter="doCreate"
             />
+            <template v-if="createType === 'doc'">
+              <div class="form-item" style="margin-top: 12px">
+                <label>封面图（可选）</label>
+                <div class="cover-row">
+                  <input v-model="createCover" class="input" placeholder="图片 URL，或点击右侧上传" />
+                  <button class="btn btn-sm" type="button" :disabled="coverBusy" @click="createCoverInput?.click()">
+                    {{ coverBusy ? '上传中…' : '上传图片' }}
+                  </button>
+                  <input ref="createCoverInput" type="file" accept="image/*" hidden @change="onPickCover($event, 'create')" />
+                </div>
+                <img v-if="createCover" :src="createCover" class="cover-preview" alt="封面预览" loading="lazy" />
+              </div>
+              <div class="form-item" style="margin-top: 10px">
+                <label>概括（可选，卡片展示）</label>
+                <input v-model="createSummary" class="input" placeholder="一句话介绍这篇文档" maxlength="300" />
+              </div>
+            </template>
             <div v-if="editError" class="alert alert-error" style="margin-top: 10px">{{ editError }}</div>
             <div class="create-actions">
               <button class="btn btn-primary" :disabled="creating || !createName.trim()" @click="doCreate">
                 {{ creating ? '创建中…' : '创建' }}
               </button>
               <button class="btn" @click="createOpen = false">取消</button>
+            </div>
+          </div>
+        </div>
+      </transition>
+    </teleport>
+
+    <!-- 文档设置弹窗 -->
+    <teleport to="body">
+      <transition name="modal">
+        <div v-if="settingOpen" class="create-mask" @click.self="settingOpen = false">
+          <div class="create-modal">
+            <h3>文档设置</h3>
+            <p class="muted" style="font-size: 13px; margin: 4px 0 12px">名称、封面与概括会展示在文档卡片上</p>
+            <div class="form-item">
+              <label>文档名称</label>
+              <input v-model="settingName" class="input" placeholder="文档名称" maxlength="60" />
+            </div>
+            <div class="form-item" style="margin-top: 12px">
+              <label>封面图（可选）</label>
+              <div class="cover-row">
+                <input v-model="settingCover" class="input" placeholder="图片 URL，或点击右侧上传" />
+                <button class="btn btn-sm" type="button" :disabled="coverBusy" @click="settingCoverInput?.click()">
+                  {{ coverBusy ? '上传中…' : '上传图片' }}
+                </button>
+                <input ref="settingCoverInput" type="file" accept="image/*" hidden @change="onPickCover($event, 'setting')" />
+              </div>
+              <img v-if="settingCover" :src="settingCover" class="cover-preview" alt="封面预览" loading="lazy" />
+            </div>
+            <div class="form-item" style="margin-top: 12px">
+              <label>概括（可选）</label>
+              <input v-model="settingSummary" class="input" placeholder="一句话介绍这篇文档" maxlength="300" />
+            </div>
+            <div v-if="editError" class="alert alert-error" style="margin-top: 10px">{{ editError }}</div>
+            <div class="create-actions">
+              <button class="btn btn-primary" :disabled="settingSaving || !settingName.trim()" @click="saveSetting">
+                {{ settingSaving ? '保存中…' : '保存' }}
+              </button>
+              <button class="btn" @click="settingOpen = false">取消</button>
             </div>
           </div>
         </div>
@@ -1722,4 +1967,112 @@ watch(
   gap: 10px;
   margin-top: 18px;
 }
+
+/* ── 文档工作台（顶层文档内部）── */
+.docs-ws {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.docs-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  color: var(--text-3);
+  margin-bottom: 10px;
+}
+
+.docs-back:hover {
+  color: var(--brand);
+  text-decoration: none;
+}
+
+.docs-mast {
+  padding: 18px 22px 14px;
+}
+
+.docs-mast-row {
+  display: flex;
+  gap: 20px;
+  align-items: flex-start;
+}
+
+.docs-mast-cover {
+  flex-shrink: 0;
+  width: 200px;
+  height: 118px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+}
+
+.docs-mast-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.docs-mast-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.docs-mast-title {
+  font-size: 26px;
+  margin-bottom: 4px;
+}
+
+.docs-mast-summary {
+  color: var(--text-2);
+  font-size: 14px;
+  line-height: 1.7;
+  margin: 2px 0 10px;
+}
+
+.docs-mast-actions {
+  display: inline-flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* 文件空态 / 标题 */
+.docs-file-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--text-3);
+  padding: 80px 20px;
+  text-align: center;
+  font-size: 14px;
+}
+
+.docs-file-empty p {
+  margin: 0;
+}
+
+.docs-file-title {
+  font-size: 23px;
+  font-weight: 800;
+  line-height: 1.5;
+  margin: 2px 0 10px;
+  word-break: break-word;
+}
+
+.docs-read {
+  min-width: 0;
+}
+
+.form-item label {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-2);
+  margin-bottom: 6px;
+}
 </style>
+

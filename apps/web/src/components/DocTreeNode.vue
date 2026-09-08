@@ -27,7 +27,7 @@ export interface DocTreeApi {
   renameName: Ref<string>
   toggleFolder: (id: number) => void
   clickNode: (n: DocNode) => void
-  openCreate: (type: 'file' | 'folder', parentId: number | null) => void
+  openCreate: (type: 'doc' | 'file' | 'folder', parentId: number | null) => void
   startRename: (n: DocNode) => void
   doRename: () => void
   removeNode: (n: DocNode) => void
@@ -65,6 +65,9 @@ const pad = computed(() => `${props.depth * 15}px`)
       <span v-if="canManage" class="tn-actions" @click.stop>
         <button class="tn-act" title="在此新建文件" @click="api.openCreate('file', node.id)">
           <Icon name="plus" :size="12" />
+        </button>
+        <button class="tn-act" title="在此新建文件夹" @click="api.openCreate('folder', node.id)">
+          <Icon name="folder" :size="12" />
         </button>
         <button class="tn-act" title="重命名" @click="api.startRename(node)">
           <Icon name="pen" :size="11" />

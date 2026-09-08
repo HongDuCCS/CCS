@@ -33,7 +33,7 @@ const router = useRouter()
 const input = ref<HTMLInputElement | null>(null)
 const q = ref('')
 const scope = ref<'article' | 'user' | 'doc'>('article')
-// 搜索结果：文章 | 用户 | 文档（文档带 id/title/summary/author_username）
+// 搜索结果：文章 | 用户 | 文档（顶层文档；matched_file=命中的内部文件标题线索）
 interface DocSearchItem {
   id: number
   title: string
@@ -42,6 +42,7 @@ interface DocSearchItem {
   author_name: string
   author_username: string
   author_avatar: string | null
+  matched_file: string | null
 }
 const results = ref<(ArticleListItem | UserSearchItem | DocSearchItem)[]>([])
 const searching = ref(false)
@@ -231,7 +232,10 @@ onMounted(() => input.value?.focus())
                   {{ (item as DocSearchItem).title }}
                   <span class="badge badge-blue" style="margin-left: 8px">文档</span>
                 </div>
-                <div v-if="(item as DocSearchItem).summary" class="doc-sig">
+                <div v-if="(item as DocSearchItem).matched_file" class="doc-sig">
+                  内容命中「{{ (item as DocSearchItem).matched_file }}」
+                </div>
+                <div v-else-if="(item as DocSearchItem).summary" class="doc-sig">
                   {{ (item as DocSearchItem).summary }}
                 </div>
                 <div class="item-meta">
