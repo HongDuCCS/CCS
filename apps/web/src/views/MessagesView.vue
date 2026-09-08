@@ -86,7 +86,7 @@ function openNotification(n: NotificationItem) {
           <div class="msg-body">
             <p class="msg-content">
               <strong>{{ n.actor_name ?? '匿名用户' }}</strong>
-              <span>评论了你的文章</span>
+              <span>{{ n.type === 'reply' ? '回复了你的评论' : '评论了你的文章' }}</span>
               <span v-if="n.article_title" class="msg-article">《{{ n.article_title }}》</span>
               <span v-else class="muted">（文章已删除）</span>
             </p>

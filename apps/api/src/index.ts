@@ -1001,12 +1001,12 @@ app.patch('/api/auth/profile', requireUser, async (c: Context<AppEnv>) => {
 
 // ─────────────────────────── 评论区 ───────────────────────────
 
-/** 评论列表（公开，已发布文章） */
+/** 评论列表（公开，已发布文章）。含 parent_id：null=顶层评论，非 null=回复 */
 app.get('/api/articles/:id/comments', async (c) => {
   const id = Number(c.req.param('id'))
   if (!Number.isInteger(id) || id <= 0) return jsonError('文章不存在', 404)
   const { results } = await c.env.DB.prepare(
-    `SELECT c.id, c.content, c.created_at,
+    `SELECT c.id, c.parent_id, c.content, c.created_at,
             u.username, u.nickname, u.avatar
      FROM comments c JOIN users u ON u.id = c.user_id
      WHERE c.article_id = ? ORDER BY c.created_at ASC`,
@@ -1016,7 +1016,7 @@ app.get('/api/articles/:id/comments', async (c) => {
   return c.json({ items: results })
 })
 
-/** 发表评论（登录用户） */
+/** 发表评论 / 回复（登录用户） */
 app.post('/api/articles/:id/comments', requireUser, async (c: Context<AppEnv>) => {
   const user = c.get('user') as SessionUser
   const id = Number(c.req.param('id'))
@@ -1034,14 +1034,37 @@ app.post('/api/articles/:id/comments', requireUser, async (c: Context<AppEnv>) =
   if (!content) return jsonError('评论内容不能为空')
   if (content.length > 500) return jsonError('评论不能超过 500 字')
 
+  // 回复目标评论（可选）
+  let parent: any = null
+  const parentId = body?.parent_id == null ? null : Number(body.parent_id)
+  if (parentId != null && Number.isInteger(parentId) && parentId > 0) {
+    parent = await c.env.DB.prepare(
+      `SELECT id, user_id FROM comments WHERE id = ? AND article_id = ?`,
+    )
+      .bind(parentId, id)
+      .first<any>()
+    if (!parent) return jsonError('要回复的评论不存在', 404)
+  }
+
   const result = await c.env.DB.prepare(
-    `INSERT INTO comments (article_id, user_id, content) VALUES (?, ?, ?)`,
+    `INSERT INTO comments (article_id, user_id, content, parent_id) VALUES (?, ?, ?, ?)`,
   )
-    .bind(id, user.id, content)
+    .bind(id, user.id, content, parentId ?? null)
     .run()
 
-  // 通知文章作者（作者评论自己的文章不通知）
-  if (article.author_id !== user.id) {
+  // 通知逻辑：
+  //  - 回复评论 → 通知被回复的评论作者（自己回复自己不通知）
+  //  - 顶层评论 → 通知文章作者（作者评论自己的文章不通知）
+  if (parent) {
+    if (parent.user_id !== user.id) {
+      await c.env.DB.prepare(
+        `INSERT INTO notifications (user_id, type, actor_id, article_id, content)
+         VALUES (?, 'reply', ?, ?, ?)`,
+      )
+        .bind(parent.user_id, user.id, id, content.slice(0, 120))
+        .run()
+    }
+  } else if (article.author_id !== user.id) {
     await c.env.DB.prepare(
       `INSERT INTO notifications (user_id, type, actor_id, article_id, content)
        VALUES (?, 'comment', ?, ?, ?)`,
@@ -1053,7 +1076,7 @@ app.post('/api/articles/:id/comments', requireUser, async (c: Context<AppEnv>) =
   return c.json({ ok: true, id: result.meta.last_row_id }, 201)
 })
 
-/** 删除评论（管理员、文章作者、评论作者可删） */
+/** 删除评论（管理员、文章作者、评论作者可删；回复会被一并删除） */
 app.delete('/api/comments/:id', requireUser, async (c: Context<AppEnv>) => {
   const user = c.get('user') as SessionUser
   const id = Number(c.req.param('id'))
@@ -1072,7 +1095,17 @@ app.delete('/api/comments/:id', requireUser, async (c: Context<AppEnv>) => {
     user.role === 'admin' || comment.user_id === user.id || comment.author_id === user.id
   if (!canDelete) return jsonError('没有权限', 403)
 
-  await c.env.DB.prepare(`DELETE FROM comments WHERE id = ?`).bind(id).run()
+  // 递归删除该评论及其全部后代回复
+  await c.env.DB.prepare(
+    `WITH RECURSIVE tree(id) AS (
+       SELECT ?
+       UNION ALL
+       SELECT cc.id FROM comments cc JOIN tree t ON cc.parent_id = t.id
+     )
+     DELETE FROM comments WHERE id IN (SELECT id FROM tree)`,
+  )
+    .bind(id)
+    .run()
   return c.json({ ok: true })
 })
 

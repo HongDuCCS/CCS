@@ -21,6 +21,7 @@ const contentRef = ref<HTMLElement | null>(null)
 // ── 评论区 ──
 interface CommentItem {
   id: number
+  parent_id: number | null
   content: string
   created_at: string
   username: string
@@ -32,11 +33,58 @@ const commentText = ref('')
 const commenting = ref(false)
 const commentError = ref('')
 const commentsModal = ref(false)
+// 正在回复的目标评论（null = 发表顶层评论）
+const replyTo = ref<CommentItem | null>(null)
+
+// 顶层评论列表（抖音式：回复全部平铺展示在根评论下）
+const topComments = computed(() => comments.value.filter((c) => c.parent_id === null))
+
+// 某根评论 id 下的全部后代回复（按时间顺序平铺）
+function rootIdOf(c: CommentItem): number {
+  let cur = c
+  const seen = new Set<number>()
+  while (cur.parent_id) {
+    if (seen.has(cur.id)) break // 防御异常数据
+    seen.add(cur.id)
+    const p = comments.value.find((x) => x.id === cur.parent_id)
+    if (!p) break
+    cur = p
+  }
+  return cur.id
+}
+
+function repliesOf(rootId: number): CommentItem[] {
+  return comments.value.filter((c) => c.id !== rootId && rootIdOf(c) === rootId)
+}
+
+// 查找某条评论的直接父评论（用于显示「回复 @昵称」）
+function parentOf(c: CommentItem): CommentItem | null {
+  if (!c.parent_id) return null
+  return comments.value.find((x) => x.id === c.parent_id) ?? null
+}
 
 function openComments() {
   commentsModal.value = true
   commentError.value = ''
+  replyTo.value = null
+  commentText.value = ''
   loadComments()
+}
+
+// 点击某条评论的「回复」：底部输入框进入回复模式
+function startReply(c: CommentItem) {
+  replyTo.value = c
+  commentError.value = ''
+  // 弹窗底部输入框聚焦
+  requestAnimationFrame(() => {
+    const ta = document.querySelector<HTMLTextAreaElement>('.cm-foot textarea')
+    ta?.focus()
+  })
+}
+
+function cancelReply() {
+  replyTo.value = null
+  commentText.value = ''
 }
 
 function onCommentsKeydown(e: KeyboardEvent) {
@@ -69,8 +117,13 @@ async function postComment() {
   }
   commenting.value = true
   try {
-    await api.post(`/api/articles/${route.params.id}/comments`, { content })
+    await api.post(`/api/articles/${route.params.id}/comments`, {
+      content,
+      // 回复目标评论 id（无则发表顶层评论）
+      parent_id: replyTo.value?.id ?? null,
+    })
     commentText.value = ''
+    replyTo.value = null
     await loadComments()
   } catch (e) {
     commentError.value = (e as Error).message
@@ -638,45 +691,105 @@ function fmtTime(iso: string) {
                 还没有评论，来抢沙发～
               </div>
               <TransitionGroup v-else name="comment" tag="ul" class="comment-list">
-                <li v-for="c in comments" :key="c.id" class="comment-item">
-                  <router-link :to="`/user/${c.username}`" class="comment-avatar-link">
-                    <img v-if="c.avatar" :src="c.avatar" class="comment-avatar" alt="" loading="lazy" decoding="async" />
-                    <span v-else class="comment-avatar comment-avatar-fallback">{{ c.nickname.slice(0, 1) }}</span>
-                  </router-link>
-                  <div class="comment-body">
-                    <div class="comment-head">
-                      <router-link :to="`/user/${c.username}`" class="comment-nick">{{ c.nickname }}</router-link>
-                      <span class="muted">{{ fmtTime(c.created_at) }}</span>
-                      <button
-                        v-if="canDeleteComment(c)"
-                        class="comment-del"
-                        type="button"
-                        title="删除评论"
-                        @click="removeComment(c)"
-                      >
-                        <Icon name="x" :size="12" />
+                <!-- 顶层评论 + 其下回复 -->
+                <li v-for="c in topComments" :key="c.id" class="comment-group">
+                  <div class="comment-item">
+                    <router-link :to="`/user/${c.username}`" class="comment-avatar-link">
+                      <img v-if="c.avatar" :src="c.avatar" class="comment-avatar" alt="" loading="lazy" decoding="async" />
+                      <span v-else class="comment-avatar comment-avatar-fallback">{{ c.nickname.slice(0, 1) }}</span>
+                    </router-link>
+                    <div class="comment-body">
+                      <div class="comment-head">
+                        <router-link :to="`/user/${c.username}`" class="comment-nick">{{ c.nickname }}</router-link>
+                        <span class="muted">{{ fmtTime(c.created_at) }}</span>
+                        <button
+                          v-if="canDeleteComment(c)"
+                          class="comment-del"
+                          type="button"
+                          title="删除评论"
+                          @click="removeComment(c)"
+                        >
+                          <Icon name="x" :size="12" />
+                        </button>
+                      </div>
+                      <p class="comment-content">{{ c.content }}</p>
+                      <button class="reply-btn" type="button" @click="startReply(c)">
+                        <Icon name="message" :size="12" />
+                        回复
                       </button>
                     </div>
-                    <p class="comment-content">{{ c.content }}</p>
                   </div>
+
+                  <!-- 该评论下的回复（可多层，统一缩进展示） -->
+                  <ul v-if="repliesOf(c.id).length" class="reply-list">
+                    <li v-for="r in repliesOf(c.id)" :key="r.id" class="comment-item">
+                      <router-link :to="`/user/${r.username}`" class="comment-avatar-link">
+                        <img v-if="r.avatar" :src="r.avatar" class="comment-avatar comment-avatar-sm" alt="" loading="lazy" decoding="async" />
+                        <span v-else class="comment-avatar comment-avatar-sm comment-avatar-fallback">{{ r.nickname.slice(0, 1) }}</span>
+                      </router-link>
+                      <div class="comment-body">
+                        <div class="comment-head">
+                          <router-link :to="`/user/${r.username}`" class="comment-nick">{{ r.nickname }}</router-link>
+                          <span class="muted">{{ fmtTime(r.created_at) }}</span>
+                          <button
+                            v-if="canDeleteComment(r)"
+                            class="comment-del"
+                            type="button"
+                            title="删除评论"
+                            @click="removeComment(r)"
+                          >
+                            <Icon name="x" :size="12" />
+                          </button>
+                        </div>
+                        <p class="comment-content">
+                          <template v-if="parentOf(r)">
+                            回复
+                            <router-link :to="`/user/${parentOf(r)!.username}`" class="reply-at-link"
+                              >@{{ parentOf(r)!.nickname }}</router-link
+                            >：
+                          </template>
+                          {{ r.content }}
+                        </p>
+                        <button class="reply-btn" type="button" @click="startReply(r)">
+                          <Icon name="message" :size="12" />
+                          回复
+                        </button>
+                      </div>
+                    </li>
+                  </ul>
                 </li>
               </TransitionGroup>
             </div>
 
             <div class="cm-foot">
               <template v-if="auth.isLoggedIn">
+                <div v-if="replyTo" class="reply-target">
+                  <span>
+                    回复
+                    <router-link
+                      v-if="replyTo.username"
+                      :to="`/user/${replyTo.username}`"
+                      class="reply-at-link"
+                      @click="commentsModal = false"
+                    >@{{ replyTo.nickname }}</router-link>
+                    ：{{ replyTo.content.slice(0, 30) }}{{ replyTo.content.length > 30 ? '…' : '' }}
+                  </span>
+                  <button class="reply-cancel" type="button" title="取消回复" @click="cancelReply">
+                    <Icon name="x" :size="13" />
+                  </button>
+                </div>
                 <textarea
                   v-model="commentText"
                   class="textarea"
                   style="min-height: 64px; font-size: 13.5px"
-                  placeholder="友善发言，理性讨论…"
+                  :placeholder="replyTo ? `回复 @${replyTo.nickname}…` : '友善发言，理性讨论…'"
                   maxlength="500"
                   @keydown.ctrl.enter="postComment"
                 />
                 <div class="cm-submit-row">
                   <span class="muted" style="font-size: 12px">Ctrl+Enter 快捷发表</span>
                   <button class="btn btn-sm btn-primary" :disabled="commenting" @click="postComment">
-                    {{ commenting ? '发表中…' : '发表评论' }}
+                    {{ commenting ? '发表中…' : replyTo ? '回复' : '发表评论' }}
                   </button>
                 </div>
               </template>
@@ -1254,6 +1367,96 @@ function fmtTime(iso: string) {
   color: var(--text);
   word-break: break-word;
   margin-top: 3px;
+}
+
+/* ── 回复功能（抖音式）── */
+.comment-group {
+  background: transparent;
+}
+
+/* 回复列表：整体缩进成一条"回复流" */
+.reply-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 8px 0 2px 40px;
+  padding: 8px 12px;
+  background: var(--bg-soft);
+  border-radius: 10px;
+}
+
+.comment-avatar-sm {
+  width: 24px;
+  height: 24px;
+  font-size: 11px;
+}
+
+/* 每行下的回复入口 */
+.reply-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 5px;
+  padding: 2px 8px;
+  border: none;
+  background: none;
+  color: var(--text-3);
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+  border-radius: 6px;
+  transition: color 0.15s, background-color 0.15s;
+}
+
+.reply-btn:hover {
+  color: var(--brand);
+  background: var(--brand-light);
+}
+
+/* 回复内容中 @ 被回复者 */
+.reply-at-link {
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.reply-at-link:hover {
+  text-decoration: underline;
+}
+
+/* 输入框上方的"正在回复"提示条 */
+.reply-target {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text-2);
+  background: var(--brand-light);
+  border: 1px solid var(--brand);
+  border-radius: 8px;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  word-break: break-all;
+}
+
+.reply-cancel {
+  margin-left: auto;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: none;
+  background: none;
+  color: var(--text-3);
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.reply-cancel:hover {
+  background: var(--danger-bg);
+  color: var(--danger);
 }
 
 /* ── 删除确认大窗口 ── */

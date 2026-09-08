@@ -15,9 +15,14 @@ const files = [
   '0005_comments.sql',
   '0006_notifications.sql',
   '0007_images.sql',
+  '0008_comments_reply.sql',
 ]
 
-const tolerant = new Set(['0003_user_profile.sql', '0004_user_contact.sql'])
+const tolerant = new Set([
+  '0003_user_profile.sql',
+  '0004_user_contact.sql',
+  '0008_comments_reply.sql',
+])
 
 for (const file of files) {
   process.stdout.write(`\n=== 执行 ${file} ===\n`)
