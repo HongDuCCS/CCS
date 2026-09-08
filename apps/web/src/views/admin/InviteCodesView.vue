@@ -102,6 +102,23 @@ async function copyCode(code: string) {
   setTimeout(() => (notice.value = ''), 2500)
 }
 
+/** 打开邀请函页 */
+function openInvite(code: string) {
+  window.open(`/invite/${code}`, '_blank', 'noopener')
+}
+
+/** 复制邀请函链接 */
+async function copyInviteLink(code: string) {
+  const url = `${location.origin}/invite/${code}`
+  try {
+    await navigator.clipboard.writeText(url)
+    notice.value = `邀请函链接已复制：${url}`
+  } catch {
+    notice.value = `复制失败，邀请函地址：${url}`
+  }
+  setTimeout(() => (notice.value = ''), 3500)
+}
+
 function fmtDate(iso: string) {
   return new Date(iso).toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })
 }
@@ -130,6 +147,12 @@ onMounted(load)
           邀请码：<strong class="mono" style="font-size: 20px; letter-spacing: 2px">{{ generated.code }}</strong>
           <button class="btn btn-sm" style="margin-left: 10px" @click="copyCode(generated.code)">
             复制
+          </button>
+        </p>
+        <p style="margin-top: 6px">
+          <button class="btn btn-sm" @click="openInvite(generated.code)">打开邀请函</button>
+          <button class="btn btn-sm" style="margin-left: 8px" @click="copyInviteLink(generated.code)">
+            复制邀请函链接
           </button>
         </p>
       </div>
@@ -205,7 +228,7 @@ onMounted(load)
             <th>已用 / 次数</th>
             <th>预置账号</th>
             <th>创建时间</th>
-            <th style="width: 90px">操作</th>
+            <th style="width: 140px">操作</th>
           </tr>
         </thead>
         <tbody>
@@ -227,7 +250,11 @@ onMounted(load)
             </td>
             <td class="muted">{{ fmtDate(c.created_at) }}</td>
             <td>
-              <button class="btn btn-sm btn-danger" @click="remove(c.code)">删除</button>
+              <div style="display: flex; flex-direction: column; gap: 6px">
+                <button class="btn btn-sm" @click="openInvite(c.code)">邀请函</button>
+                <button class="btn btn-sm" @click="copyInviteLink(c.code)">复制链接</button>
+                <button class="btn btn-sm btn-danger" @click="remove(c.code)">删除</button>
+              </div>
             </td>
           </tr>
         </tbody>

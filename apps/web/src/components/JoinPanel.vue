@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { api } from '@/api'
 import Icon from '@/components/Icon.vue'
 
 type Mode = 'invite' | 'apply' | null
 
+const route = useRoute()
 const mode = ref<Mode>(null)
 
 // 邀请码流程
@@ -40,6 +42,16 @@ function choose(m: Exclude<Mode, null>) {
     form.value = { username: '', nickname: '', password: '', password2: '', contact: '', intro: '', fields: '', reason: '' }
   }
 }
+
+// 从邀请函页跳来（/apply?code=XXX）：自动进入邀请码流程并预检
+onMounted(() => {
+  const code = String(route.query.code ?? '').trim().toUpperCase()
+  if (code) {
+    choose('invite')
+    inviteCode.value = code
+    checkInvite()
+  }
+})
 
 /** 切换到登录 tab（登录/加入合并页使用） */
 function switchToLogin() {

@@ -12,6 +12,12 @@ const router = createRouter({
     { path: '/login', name: 'login', component: () => import('@/views/LoginView.vue') },
     { path: '/apply', name: 'apply', component: () => import('@/views/ApplyView.vue') },
     {
+      // 邀请函页（公开，凭链接访问）
+      path: '/invite/:code',
+      name: 'invite',
+      component: () => import('@/views/InviteView.vue'),
+    },
+    {
       // 消息通知页
       path: '/messages',
       name: 'messages',

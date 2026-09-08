@@ -276,6 +276,41 @@ app.post('/api/auth/invite/check', async (c) => {
   })
 })
 
+/** 邀请函信息（公开）：供 /invite/:code 邀请函页展示，不含任何敏感字段 */
+app.get('/api/invites/:code', async (c) => {
+  const code = (c.req.param('code') ?? '').trim().toUpperCase()
+  if (!code || !/^[A-Z0-9]{4,20}$/.test(code)) return jsonError('邀请链接无效', 404)
+
+  const inv = await c.env.DB.prepare(
+    `SELECT i.code, i.max_uses, i.used_count, i.preset_username, i.preset_nickname, i.created_at,
+            u.nickname AS inviter_name, u.avatar AS inviter_avatar
+     FROM invite_codes i
+     LEFT JOIN users u ON u.id = i.created_by
+     WHERE i.code = ?`,
+  )
+    .bind(code)
+    .first<any>()
+  if (!inv) return jsonError('邀请链接无效，请向发送人核对链接', 404)
+
+  const remaining = inv.max_uses - inv.used_count
+  if (remaining <= 0) {
+    // 顺手清掉已用完的码
+    await c.env.DB.prepare(`DELETE FROM invite_codes WHERE code = ?`).bind(code).run()
+    return jsonError('这份邀请已用完，请向发送人索取新的邀请', 410)
+  }
+
+  return c.json({
+    ok: true,
+    code: inv.code,
+    preset: !!inv.preset_username,
+    preset_username: inv.preset_username ?? null,
+    preset_nickname: inv.preset_nickname ?? null,
+    inviter_name: inv.inviter_name ?? 'CCS 管理员',
+    inviter_avatar: inv.inviter_avatar ?? null,
+    created_at: inv.created_at,
+  })
+})
+
 /** 申请加入：填写邀请码 → 直接注册为成员；无邀请码 → 提交申请等待管理员审核 */
 app.post('/api/auth/apply', async (c) => {
   const body = await c.req.json().catch(() => null)

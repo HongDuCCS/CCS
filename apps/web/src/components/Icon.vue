@@ -29,6 +29,8 @@ const ICONS: Record<string, string[]> = {
   chevronLeft: ['m15 18-6-6 6-6'],
   chevronRight: ['m9 18 6-6-6-6'],
   arrowUp: ['M12 19V5', 'm5 12 7-7 7 7'],
+  copy: ['M9 9h11v11H9z', 'M5 15V5a2 2 0 0 1 2-2h10'],
+  check: ['M20 6 9 17l-5-5'],
   message: [
     'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z',
     'M8 9h8',
