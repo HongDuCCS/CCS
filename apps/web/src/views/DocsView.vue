@@ -20,6 +20,8 @@ export interface DocListItem extends DocNode {
 }
 interface DocDetail extends DocListItem {
   content: string
+  author_signature: string | null
+  author_role: string | null
 }
 
 const route = useRoute()
@@ -406,6 +408,16 @@ const commentText = ref('')
 const commenting = ref(false)
 const commentError = ref('')
 const replyTo = ref<DocComment | null>(null)
+// 评论弹窗开关（与文章评论区一致）
+const commentsModal = ref(false)
+
+function openDocComments() {
+  commentsModal.value = true
+  commentError.value = ''
+  replyTo.value = null
+  commentText.value = ''
+  loadDocComments()
+}
 
 const topDocComments = computed(() => docComments.value.filter((c) => c.parent_id === null))
 
@@ -696,107 +708,54 @@ watch(
             <img :src="current.cover" alt="" />
           </div>
           <h1 class="docs-title">{{ current.title }}</h1>
-          <div class="docs-read-meta">
-            <router-link :to="`/user/${current.author_username}`" class="docs-author">
-              <img v-if="current.author_avatar" :src="current.author_avatar" class="docs-avatar" alt="" loading="lazy" decoding="async" />
-              <span v-else class="docs-avatar docs-avatar-fallback">{{ current.author_name.slice(0, 1) }}</span>
-              {{ current.author_name }}
+
+          <!-- 作者信息条（文章式） -->
+          <div class="docs-author-bar">
+            <router-link :to="`/user/${current.author_username}`" class="docs-author-link">
+              <img
+                v-if="current.author_avatar"
+                :src="current.author_avatar"
+                class="docs-bar-avatar"
+                alt=""
+                loading="lazy"
+                decoding="async"
+              />
+              <span v-else class="docs-bar-avatar docs-bar-avatar-fallback">
+                {{ current.author_name.slice(0, 1) }}
+              </span>
+              <span class="docs-bar-info">
+                <span class="docs-bar-name">
+                  {{ current.author_name }}
+                  <span
+                    class="badge"
+                    :class="current.author_role === 'admin' ? 'badge-blue' : 'badge-gray'"
+                  >
+                    {{ current.author_role === 'admin' ? '管理员' : '成员' }}
+                  </span>
+                </span>
+                <span class="mono docs-bar-username">@{{ current.author_username }}</span>
+              </span>
             </router-link>
-            <span class="muted">更新于 {{ fmtTime(current.updated_at) }}</span>
-            <button v-if="canManageCurrent" class="btn btn-sm btn-primary docs-edit-btn" @click="enterEdit">
-              <Icon name="pen" :size="13" />
-              编辑
-            </button>
+            <p v-if="current.author_signature" class="docs-bar-signature">
+              {{ current.author_signature }}
+            </p>
+            <span class="muted docs-bar-time">更新于 {{ fmtTime(current.updated_at) }}</span>
+            <span class="docs-bar-actions">
+              <button class="btn btn-sm" type="button" @click="openDocComments">
+                <Icon name="message" :size="14" />
+                查看评论
+                <span v-if="docComments.length" class="comments-count">{{ docComments.length }}</span>
+              </button>
+              <button v-if="canManageCurrent" class="btn btn-sm btn-primary" @click="enterEdit">
+                <Icon name="pen" :size="13" />
+                编辑
+              </button>
+            </span>
           </div>
+
           <p v-if="current.summary" class="docs-summary">{{ current.summary }}</p>
           <div ref="readContentRef" class="docs-content">
             <MarkdownViewer :content="current.content || '（空白文档）'" />
-          </div>
-
-          <!-- 评论区 -->
-          <div class="docs-comments">
-            <h3 class="docs-comments-title">
-              评论
-              <span v-if="docComments.length" class="comments-count">{{ docComments.length }}</span>
-            </h3>
-            <div v-if="commentError" class="alert alert-error" style="margin-bottom: 10px">{{ commentError }}</div>
-
-            <div v-if="!docComments.length" class="muted docs-comments-empty">还没有评论，来抢沙发～</div>
-            <ul v-else class="doc-comment-list">
-              <li v-for="c in topDocComments" :key="c.id" class="doc-comment">
-                <router-link :to="`/user/${c.username}`" class="doc-comment-avatar-link">
-                  <img v-if="c.avatar" :src="c.avatar" class="doc-comment-avatar" alt="" loading="lazy" decoding="async" />
-                  <span v-else class="doc-comment-avatar doc-comment-avatar-fallback">{{ c.nickname.slice(0, 1) }}</span>
-                </router-link>
-                <div class="doc-comment-body">
-                  <div class="doc-comment-head">
-                    <router-link :to="`/user/${c.username}`" class="doc-comment-nick">{{ c.nickname }}</router-link>
-                    <span class="muted">{{ fmtTime(c.created_at) }}</span>
-                    <button v-if="canDeleteDocComment(c)" class="doc-comment-del" type="button" title="删除" @click="removeDocComment(c)">
-                      <Icon name="x" :size="12" />
-                    </button>
-                  </div>
-                  <p class="doc-comment-content">{{ c.content }}</p>
-                  <button v-if="auth.isLoggedIn" class="reply-btn" type="button" @click="startReplyComment(c)">
-                    <Icon name="message" :size="12" />
-                    回复
-                  </button>
-
-                  <ul v-if="repliesOf(c.id).length" class="doc-reply-list">
-                    <li v-for="r in repliesOf(c.id)" :key="r.id" class="doc-comment">
-                      <router-link :to="`/user/${r.username}`" class="doc-comment-avatar-link">
-                        <img v-if="r.avatar" :src="r.avatar" class="doc-comment-avatar doc-comment-avatar-sm" alt="" loading="lazy" decoding="async" />
-                        <span v-else class="doc-comment-avatar doc-comment-avatar-sm doc-comment-avatar-fallback">{{ r.nickname.slice(0, 1) }}</span>
-                      </router-link>
-                      <div class="doc-comment-body">
-                        <div class="doc-comment-head">
-                          <router-link :to="`/user/${r.username}`" class="doc-comment-nick">{{ r.nickname }}</router-link>
-                          <span class="muted">{{ fmtTime(r.created_at) }}</span>
-                          <button v-if="canDeleteDocComment(r)" class="doc-comment-del" type="button" title="删除" @click="removeDocComment(r)">
-                            <Icon name="x" :size="12" />
-                          </button>
-                        </div>
-                        <p class="doc-comment-content">
-                          <template v-if="parentOfComment(r)">
-                            回复
-                            <router-link :to="`/user/${parentOfComment(r)!.username}`" class="reply-at-link"
-                              >@{{ parentOfComment(r)!.nickname }}</router-link
-                            >：
-                          </template>
-                          {{ r.content }}
-                        </p>
-                      </div>
-                    </li>
-                  </ul>
-                </div>
-              </li>
-            </ul>
-
-            <div v-if="auth.isLoggedIn" class="doc-comment-box">
-              <div v-if="replyTo" class="doc-reply-target">
-                <span>回复 @{{ replyTo.nickname }}</span>
-                <button class="reply-cancel" type="button" @click="replyTo = null">
-                  <Icon name="x" :size="13" />
-                </button>
-              </div>
-              <textarea
-                v-model="commentText"
-                class="textarea"
-                style="min-height: 60px"
-                :placeholder="replyTo ? `回复 @${replyTo.nickname}…` : '写下你的评论…'"
-                maxlength="500"
-                @keydown.ctrl.enter="postDocComment"
-              />
-              <div class="doc-comment-submit">
-                <span class="muted" style="font-size: 12px">Ctrl+Enter 快捷发表</span>
-                <button class="btn btn-sm btn-primary" :disabled="commenting" @click="postDocComment">
-                  {{ commenting ? '发表中…' : replyTo ? '回复' : '发表评论' }}
-                </button>
-              </div>
-            </div>
-            <div v-else class="muted" style="text-align: center; font-size: 13px; padding: 12px 0">
-              <router-link to="/login">登录</router-link> 后参与评论
-            </div>
           </div>
         </div>
       </main>
@@ -820,6 +779,110 @@ watch(
         </nav>
       </aside>
     </div>
+
+    <!-- 评论弹窗（与文章评论区一致） -->
+    <teleport to="body">
+      <transition name="modal">
+        <div v-if="commentsModal" class="cm-mask" @click.self="commentsModal = false">
+          <div class="cm-modal">
+            <div class="cm-head">
+              <h3>
+                评论
+                <span v-if="docComments.length" class="comments-count">{{ docComments.length }}</span>
+              </h3>
+              <button class="cm-close" type="button" title="关闭（Esc）" @click="commentsModal = false">
+                <Icon name="x" :size="18" />
+              </button>
+            </div>
+
+            <div v-if="commentError" class="alert alert-error" style="margin: 0 22px 10px; padding: 8px 12px; font-size: 13px">
+              {{ commentError }}
+            </div>
+
+            <div class="cm-body">
+              <div v-if="!docComments.length" class="muted docs-comments-empty">还没有评论，来抢沙发～</div>
+              <ul v-else class="doc-comment-list">
+                <li v-for="c in topDocComments" :key="c.id" class="doc-comment">
+                  <router-link :to="`/user/${c.username}`" class="doc-comment-avatar-link">
+                    <img v-if="c.avatar" :src="c.avatar" class="doc-comment-avatar" alt="" loading="lazy" decoding="async" />
+                    <span v-else class="doc-comment-avatar doc-comment-avatar-fallback">{{ c.nickname.slice(0, 1) }}</span>
+                  </router-link>
+                  <div class="doc-comment-body">
+                    <div class="doc-comment-head">
+                      <router-link :to="`/user/${c.username}`" class="doc-comment-nick">{{ c.nickname }}</router-link>
+                      <span class="muted">{{ fmtTime(c.created_at) }}</span>
+                      <button v-if="canDeleteDocComment(c)" class="doc-comment-del" type="button" title="删除" @click="removeDocComment(c)">
+                        <Icon name="x" :size="12" />
+                      </button>
+                    </div>
+                    <p class="doc-comment-content">{{ c.content }}</p>
+                    <button v-if="auth.isLoggedIn" class="reply-btn" type="button" @click="startReplyComment(c)">
+                      <Icon name="message" :size="12" />
+                      回复
+                    </button>
+
+                    <ul v-if="repliesOf(c.id).length" class="doc-reply-list">
+                      <li v-for="r in repliesOf(c.id)" :key="r.id" class="doc-comment">
+                        <router-link :to="`/user/${r.username}`" class="doc-comment-avatar-link">
+                          <img v-if="r.avatar" :src="r.avatar" class="doc-comment-avatar doc-comment-avatar-sm" alt="" loading="lazy" decoding="async" />
+                          <span v-else class="doc-comment-avatar doc-comment-avatar-sm doc-comment-avatar-fallback">{{ r.nickname.slice(0, 1) }}</span>
+                        </router-link>
+                        <div class="doc-comment-body">
+                          <div class="doc-comment-head">
+                            <router-link :to="`/user/${r.username}`" class="doc-comment-nick">{{ r.nickname }}</router-link>
+                            <span class="muted">{{ fmtTime(r.created_at) }}</span>
+                            <button v-if="canDeleteDocComment(r)" class="doc-comment-del" type="button" title="删除" @click="removeDocComment(r)">
+                              <Icon name="x" :size="12" />
+                            </button>
+                          </div>
+                          <p class="doc-comment-content">
+                            <template v-if="parentOfComment(r)">
+                              回复
+                              <router-link :to="`/user/${parentOfComment(r)!.username}`" class="reply-at-link"
+                                >@{{ parentOfComment(r)!.nickname }}</router-link
+                              >：
+                            </template>
+                            {{ r.content }}
+                          </p>
+                        </div>
+                      </li>
+                    </ul>
+                  </div>
+                </li>
+              </ul>
+            </div>
+
+            <div class="cm-foot">
+              <template v-if="auth.isLoggedIn">
+                <div v-if="replyTo" class="doc-reply-target">
+                  <span>回复 @{{ replyTo.nickname }}</span>
+                  <button class="reply-cancel" type="button" @click="replyTo = null">
+                    <Icon name="x" :size="13" />
+                  </button>
+                </div>
+                <textarea
+                  v-model="commentText"
+                  class="textarea"
+                  style="min-height: 60px; font-size: 13.5px"
+                  :placeholder="replyTo ? `回复 @${replyTo.nickname}…` : '友善发言，理性讨论…'"
+                  maxlength="500"
+                  @keydown.ctrl.enter="postDocComment"
+                />
+                <div class="doc-comment-submit">
+                  <span class="muted" style="font-size: 12px">Ctrl+Enter 快捷发表</span>
+                  <button class="btn btn-sm btn-primary" :disabled="commenting" @click="postDocComment">
+                    {{ commenting ? '发表中…' : replyTo ? '回复' : '发表评论' }}
+                  </button>
+                </div>
+              </template>
+              <div v-else class="muted" style="font-size: 13.5px; text-align: center; padding: 14px 0">
+                <router-link to="/login">登录</router-link> 后参与评论
+              </div>
+            </div>
+          </div>
+        </div>
+      </transition>
+    </teleport>
 
     <!-- 新建弹窗 -->
     <teleport to="body">
@@ -1134,46 +1197,93 @@ watch(
   margin-bottom: 10px;
 }
 
-.docs-read-meta {
+/* 作者信息条（文章式，展示在文档上方） */
+.docs-author-bar {
   display: flex;
   align-items: center;
-  gap: 14px;
-  font-size: 13px;
-  color: var(--text-2);
+  gap: 12px;
   flex-wrap: wrap;
-  padding-bottom: 14px;
+  padding: 12px 0;
   border-bottom: 1px solid var(--border);
   margin-bottom: 14px;
 }
 
-.docs-author {
+.docs-author-link {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 10px;
   color: var(--text);
-  font-weight: 600;
+  text-decoration: none;
+  min-width: 0;
 }
 
-.docs-avatar {
-  width: 26px;
-  height: 26px;
+.docs-author-link:hover {
+  text-decoration: none;
+}
+
+.docs-author-link:hover .docs-bar-name {
+  color: var(--brand);
+}
+
+.docs-bar-avatar {
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   object-fit: cover;
-  border: 1px solid var(--border);
+  border: 2px solid var(--card);
+  box-shadow: 0 0 0 1px var(--border);
   flex-shrink: 0;
 }
 
-.docs-avatar-fallback {
+.docs-bar-avatar-fallback {
   background: var(--brand);
   color: var(--btn-text);
   font-weight: 700;
-  font-size: 12px;
+  font-size: 18px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
 
-.docs-edit-btn {
+.docs-bar-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.docs-bar-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.docs-bar-username {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.docs-bar-signature {
+  flex: 1;
+  min-width: 140px;
+  font-size: 13px;
+  color: var(--text-2);
+  background: var(--bg-soft);
+  border-radius: 8px;
+  padding: 6px 12px;
+  line-height: 1.6;
+  word-break: break-word;
+}
+
+.docs-bar-time {
+  font-size: 12px;
+}
+
+.docs-bar-actions {
+  display: flex;
+  gap: 8px;
   margin-left: auto;
 }
 
@@ -1287,21 +1397,6 @@ watch(
 }
 
 /* 评论区 */
-.docs-comments {
-  margin-top: 34px;
-  padding-top: 20px;
-  border-top: 1px solid var(--border);
-}
-
-.docs-comments-title {
-  font-size: 16px;
-  font-weight: 800;
-  margin-bottom: 14px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
 .comments-count {
   display: inline-flex;
   align-items: center;
@@ -1491,6 +1586,105 @@ watch(
   justify-content: space-between;
   gap: 10px;
   margin-top: 8px;
+}
+
+/* ── 评论弹窗（与文章评论区一致）── */
+.cm-mask {
+  position: fixed;
+  inset: 0;
+  background: rgba(10, 16, 30, 0.55);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 400;
+  padding: 20px;
+}
+
+.cm-modal {
+  width: 100%;
+  max-width: 560px;
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.3);
+  overflow: hidden;
+}
+
+.cm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 22px;
+}
+
+.cm-head h3 {
+  font-size: 16px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cm-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: none;
+  background: none;
+  color: var(--text-3);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.cm-close:hover {
+  background: var(--bg-soft);
+  color: var(--text);
+}
+
+.cm-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 22px 14px;
+  min-height: 120px;
+}
+
+.cm-foot {
+  border-top: 1px solid var(--border);
+  padding: 14px 22px 18px;
+  background: var(--bg-soft);
+}
+
+/* 弹窗内评论列表复用 doc-comment-* 样式 */
+.cm-body .doc-comment-list {
+  padding: 6px 0;
+}
+
+/* 弹窗过渡 */
+.modal-enter-active,
+.modal-leave-active {
+  transition: opacity 0.22s ease;
+}
+
+.modal-enter-from,
+.modal-leave-to {
+  opacity: 0;
+}
+
+.modal-enter-active .cm-modal,
+.modal-leave-active .cm-modal {
+  transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease;
+}
+
+.modal-enter-from .cm-modal,
+.modal-leave-to .cm-modal {
+  transform: scale(0.94) translateY(12px);
+  opacity: 0;
 }
 
 /* 新建弹窗 */

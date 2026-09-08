@@ -1129,7 +1129,8 @@ app.get('/api/docs/:id', async (c) => {
   const doc = await c.env.DB.prepare(
     `SELECT d.id, d.parent_id, d.title, d.content, d.is_folder, d.author_id, d.created_at, d.updated_at,
             d.cover, d.summary,
-            u.nickname AS author_name, u.username AS author_username, u.avatar AS author_avatar
+            u.nickname AS author_name, u.username AS author_username, u.avatar AS author_avatar,
+            u.signature AS author_signature, u.role AS author_role
      FROM docs d LEFT JOIN users u ON u.id = d.author_id
      WHERE d.id = ?`,
   )
