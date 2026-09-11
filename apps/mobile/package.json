@@ -16,6 +16,7 @@
     "@bytemd/plugin-gfm": "^1.22.0",
     "@bytemd/plugin-highlight": "^1.22.0",
     "@bytemd/plugin-math": "^1.22.0",
+    "@capacitor/android": "^8.5.1",
     "@capacitor/core": "^8.5.1",
     "bytemd": "^1.22.0",
     "hast-util-sanitize": "^4.1.0",
