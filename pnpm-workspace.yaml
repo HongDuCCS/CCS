@@ -5,3 +5,5 @@ allowBuilds:
   sharp: true
   vue-demi: true
   workerd: true
+# 本机 pnpm store（pnpm 11 读取此键；如在他机开发可删除此行使用默认全局 store）
+storeDir: C:\Users\Qiuxi\AppData\Local\pnpm\store
