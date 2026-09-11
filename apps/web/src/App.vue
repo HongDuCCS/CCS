@@ -21,25 +21,7 @@ const unreadCount = ref(0)
 
 theme.init()
 
-export function isPhone(): boolean {
-    if (typeof navigator === 'undefined') return false;
 
-    const ua = navigator.userAgent;
-    const maxTouchPoints = navigator.maxTouchPoints || 0;
-    const isIPad = /Macintosh/i.test(ua) && maxTouchPoints > 1;
-
-    const isTablet =
-        isIPad ||
-        /iPad|Tablet|PlayBook|Silk|Android(?!.*Mobile)/i.test(ua);
-
-    if (isTablet) return false;
-
-    return /iPhone|iPod|Android.*Mobile|Windows Phone|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(ua);
-}
-
-if (isPhone()) {
-    window.location.assign('https://co-create-m.pages.dev');
-}
 // ── 消息未读数（登录后轮询） ──
 async function fetchUnread() {
   if (!auth.isLoggedIn) return
