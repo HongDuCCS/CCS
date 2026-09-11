@@ -136,4 +136,24 @@ onBeforeUnmount(() => {
   padding: 12px 14px;
   font-size: 15px;
 }
+
+/* 全屏模式：bytemd 自身没给 z-index，会被顶栏（sticky z-index:30）压住 → 显式提高；
+   同时把 100vh 换成动态视口高度，避免手机地址栏把底部截掉 */
+.md-editor :deep(.bytemd.bytemd-fullscreen) {
+  z-index: 300;
+  height: 100dvh !important;
+  background: var(--card);
+  color: var(--text);
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.md-editor :deep(.bytemd-fullscreen .bytemd-toolbar) {
+  background: var(--bg-soft);
+}
+
+.md-editor :deep(.bytemd-fullscreen .bytemd-sidebar) {
+  background: var(--card);
+  color: var(--text-2);
+}
 </style>
