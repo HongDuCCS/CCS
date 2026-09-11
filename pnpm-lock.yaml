@@ -42,12 +42,18 @@ importers:
       '@capacitor/android':
         specifier: ^8.5.1
         version: 8.5.1(@capacitor/core@8.5.1)
+      '@capacitor/app':
+        specifier: ^8.1.1
+        version: 8.1.1(@capacitor/core@8.5.1)
       '@capacitor/core':
         specifier: ^8.5.1
         version: 8.5.1
       bytemd:
         specifier: ^1.22.0
         version: 1.22.0
+      ccs-cookie-sync:
+        specifier: file:plugins/cookie-sync
+        version: file:apps/mobile/plugins/cookie-sync(@capacitor/core@8.5.1)
       hast-util-sanitize:
         specifier: ^4.1.0
         version: 4.1.0
@@ -194,6 +200,11 @@ packages:
     resolution: {integrity: sha512-o8fUIPDSEASeXHHrDz26WU7OlyiRb+QqtI9KFdnLS1jUL77o5iGrvegibaZX8rWpiCyDJ6jlUhhhHlfeq3ou9A==}
     peerDependencies:
       '@capacitor/core': ^8.5.0
+
+  '@capacitor/app@8.1.1':
+    resolution: {integrity: sha512-xM2ZTX5jK60tFtmjsmJv+Cdj1Qsb6NcavkqmdEnCPQBeya9oKhamZJxYOnQNj1ZvcJM7sWfG6BEtSLx42pisbA==}
+    peerDependencies:
+      '@capacitor/core': '>=8.0.0'
 
   '@capacitor/cli@8.5.1':
     resolution: {integrity: sha512-LKQFSyLg1QbTN6CGDoFqeRtAlj8C3c9OymP8OuhwlmkbSQwh9i1HQjwUCaNyVem2XkY9rv0v2UOfVlgoxH5pAw==}
@@ -1517,6 +1528,11 @@ packages:
 
   ccount@2.0.1:
     resolution: {integrity: sha512-eyrF0jiFpY+3drT6383f1qhkbGsLSifNAjA61IUjZjmLCWjItY6LB9ft9YhoDgwfmclB2zhu51Lc7+95b8NRAg==}
+
+  ccs-cookie-sync@file:apps/mobile/plugins/cookie-sync:
+    resolution: {directory: apps/mobile/plugins/cookie-sync, type: directory}
+    peerDependencies:
+      '@capacitor/core': '>=7.0.0'
 
   character-entities-html4@2.1.0:
     resolution: {integrity: sha512-1v7fgQRj6hnSwFpq1Eu0ynr/CDEw0rXo2B61qXrLNdHZmPKgb7fqS1a2JwF0rISo9q77jDI8VMEHoApn8qDoZA==}
@@ -3067,6 +3083,10 @@ snapshots:
     dependencies:
       '@capacitor/core': 8.5.1
 
+  '@capacitor/app@8.1.1(@capacitor/core@8.5.1)':
+    dependencies:
+      '@capacitor/core': 8.5.1
+
   '@capacitor/cli@8.5.1':
     dependencies:
       '@ionic/cli-framework-output': 2.2.8
@@ -4053,6 +4073,10 @@ snapshots:
   call-signature@0.0.2: {}
 
   ccount@2.0.1: {}
+
+  ccs-cookie-sync@file:apps/mobile/plugins/cookie-sync(@capacitor/core@8.5.1):
+    dependencies:
+      '@capacitor/core': 8.5.1
 
   character-entities-html4@2.1.0: {}
 
