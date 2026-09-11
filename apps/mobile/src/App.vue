@@ -1,18 +1,22 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { Capacitor } from '@capacitor/core'
 import { App as NativeApp } from '@capacitor/app'
+import { showToast } from 'vant'
 import { useAuthStore } from '@/stores/auth'
 import { useThemeStore } from '@/stores/theme'
+import { useSearchOverlay } from '@/composables/useSearchOverlay'
 import { api } from '@/api'
 import { persistCookies } from '@/plugins/cookieSync'
 import Icon from '@/components/Icon.vue'
 import SearchOverlay from '@/components/SearchOverlay.vue'
 
 const route = useRoute()
+const router = useRouter()
 const auth = useAuthStore()
 const theme = useThemeStore()
+const search = useSearchOverlay()
 const unreadCount = ref(0)
 
 theme.init()
@@ -26,6 +30,45 @@ function setupCookiePersist() {
   NativeApp.addListener('pause', onPause).then((h) => nativeListeners.push(h))
   NativeApp.addListener('appStateChange', ({ isActive }) => {
     if (!isActive) void persistCookies()
+  }).then((h) => nativeListeners.push(h))
+}
+
+// ── 物理返回键：一律在应用内返回，避免误退出 ──
+// 底部导航的根栏目（这些页面没有「上一页」可回）
+const TAB_ROOTS = new Set(['/', '/category', '/write', '/messages', '/profile'])
+let lastBackPress = 0
+
+function setupBackButton() {
+  if (!Capacitor.isNativePlatform()) return
+  NativeApp.addListener('backButton', () => {
+    // 1) 搜索浮层打开时，先关浮层
+    if (search.show.value) {
+      search.close()
+      return
+    }
+
+    const path = route.path
+
+    // 2) 应用内有历史 → 返回上一页（例如 文章详情 → 列表）
+    if (window.history.length > 1) {
+      router.back()
+      return
+    }
+
+    // 3) 不在根栏目却已无历史（深链直接打开）→ 回首页
+    if (!TAB_ROOTS.has(path)) {
+      router.replace('/')
+      return
+    }
+
+    // 4) 已在根栏目：连按两次才退出，避免手滑把关掉
+    const now = Date.now()
+    if (now - lastBackPress < 2000) {
+      void NativeApp.exitApp()
+      return
+    }
+    lastBackPress = now
+    showToast('再按一次返回键退出应用')
   }).then((h) => nativeListeners.push(h))
 }
 
@@ -63,6 +106,7 @@ watch(() => route.path, fetchUnread)
 
 onMounted(fetchUnread)
 onMounted(setupCookiePersist)
+onMounted(setupBackButton)
 onMounted(() => {
   // 空闲时预取底部 Tab 的页面 chunk，避免切换时出现瞬时空白
   const prefetch = () => {
