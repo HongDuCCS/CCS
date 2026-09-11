@@ -126,21 +126,19 @@ onMounted(() => {
 
     <div class="docs-wrap">
       <van-pull-refresh v-model="refreshing" @refresh="refresh">
-        <template v-if="loading && !items.length">
+        <div v-if="loading && !items.length" key="loading">
           <div v-for="i in 4" :key="i" class="skel-card">
             <div class="skeleton" style="height: 15px; width: 62%; margin-bottom: 10px"></div>
             <div class="skeleton" style="height: 12px; width: 88%"></div>
           </div>
-        </template>
+        </div>
 
-        <template v-else-if="error">
-          <div class="feed-state">
-            <p class="muted">{{ error }}</p>
-            <button class="state-btn press" type="button" @click="refresh">重新加载</button>
-          </div>
-        </template>
+        <div v-if="!loading && error" key="error" class="feed-state">
+          <p class="muted">{{ error }}</p>
+          <button class="state-btn press" type="button" @click="refresh">重新加载</button>
+        </div>
 
-        <template v-else>
+        <div v-if="!error && (!loading || items.length)" key="list">
           <div class="doc-list">
             <DocCard v-for="d in items" :key="d.id" :doc="d" />
           </div>
@@ -152,7 +150,7 @@ onMounted(() => {
             <p class="muted">{{ isMine ? '在桌面网页版「文档中心」新建一篇试试' : '第一篇文档正在路上' }}</p>
             <router-link v-if="isMine" class="state-btn press link" to="/docs">看看大家的文档</router-link>
           </div>
-        </template>
+        </div>
       </van-pull-refresh>
 
       <p class="docs-note muted">

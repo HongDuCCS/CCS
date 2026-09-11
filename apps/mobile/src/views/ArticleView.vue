@@ -65,7 +65,7 @@ onMounted(() => {
     <PageBar :title="article?.title ?? ''" />
 
     <!-- 骨架 -->
-    <div v-if="loading" class="skel-wrap">
+    <div v-if="loading" key="loading" class="skel-wrap">
       <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 16px">
         <div class="skeleton" style="width: 42px; height: 42px; border-radius: 50%"></div>
         <div style="flex: 1">
@@ -78,21 +78,20 @@ onMounted(() => {
     </div>
 
     <!-- 加载失败（非 404） -->
-    <div v-else-if="netError" class="state-wrap">
+    <div v-if="!loading && netError" key="net-error" class="state-wrap">
       <p class="state-title">{{ netError }}</p>
       <p class="state-text muted">网络不通畅，稍后再试</p>
       <button class="state-btn press" type="button" @click="loadArticle">重新加载</button>
     </div>
 
     <!-- 帖子不存在 -->
-    <div v-else-if="notFound" class="state-wrap">
+    <div v-if="!loading && !netError && notFound" key="not-found" class="state-wrap">
       <p class="state-title">帖子不存在或已删除</p>
       <p class="state-text muted">可能已被作者撤下</p>
       <router-link to="/"><van-button size="small" plain class="state-btn">回首页</van-button></router-link>
     </div>
 
-    <template v-else-if="article">
-      <article class="art-body">
+    <article v-if="!loading && !netError && !notFound && article" key="article" class="art-body">
         <!-- 作者行（点击进入个人主页） -->
         <router-link :to="`/user/${article.author_username}`" class="author-row">
           <img
@@ -139,8 +138,7 @@ onMounted(() => {
           placeholder="友善评论，理性发言…"
           @refresh="loadComments"
         />
-      </article>
-    </template>
+    </article>
   </div>
 </template>
 

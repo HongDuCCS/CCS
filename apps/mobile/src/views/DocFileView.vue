@@ -130,17 +130,17 @@ watch(
       </template>
     </PageBar>
 
-    <div v-if="loading" class="skel-wrap">
+    <div v-if="loading" key="loading" class="skel-wrap">
       <div class="skeleton" style="height: 22px; width: 72%; margin-bottom: 14px"></div>
       <div v-for="i in 8" :key="i" class="skeleton" style="height: 14px; margin-bottom: 12px"></div>
     </div>
 
-    <div v-else-if="error" class="state-wrap">
+    <div v-if="!loading && error" key="error" class="state-wrap">
       <p class="state-title">{{ error }}</p>
       <router-link :to="backTo"><van-button size="small" plain class="state-btn">回所属文档</van-button></router-link>
     </div>
 
-    <template v-else-if="file">
+    <div v-if="!loading && !error && file" key="file" class="file-main">
       <!-- 所属文档（面包屑） -->
       <router-link v-if="parentDoc" :to="backTo" class="crumb">
         <Icon name="fileText" :size="13" />
@@ -179,9 +179,9 @@ watch(
           @refresh="loadComments"
         />
       </article>
-    </template>
+    </div>
 
-    <!-- 目录抽屉 -->
+    <!-- 目录抽屉（放在根节点内，保证页面组件单根） -->
     <van-popup v-model:show="tocOpen" position="bottom" round class="toc-pop" teleport="body">
       <div class="toc-head">
         <span>目录</span>

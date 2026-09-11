@@ -133,18 +133,18 @@ onMounted(load)
   <div class="page doc-page">
     <PageBar :title="doc?.title ?? '文档'" />
 
-    <div v-if="loading" class="skel-wrap">
+    <div v-if="loading" key="loading" class="skel-wrap">
       <div class="skeleton" style="height: 150px; border-radius: 12px; margin-bottom: 16px"></div>
       <div class="skeleton" style="height: 22px; width: 64%; margin-bottom: 12px"></div>
       <div v-for="i in 3" :key="i" class="skeleton" style="height: 44px; margin-bottom: 10px"></div>
     </div>
 
-    <div v-else-if="error" class="state-wrap">
+    <div v-if="!loading && error" key="error" class="state-wrap">
       <p class="state-title">{{ error }}</p>
       <router-link to="/docs"><van-button size="small" plain class="state-btn">回文档中心</van-button></router-link>
     </div>
 
-    <template v-else-if="doc">
+    <div v-if="!loading && !error && doc" key="doc">
       <!-- 文档头 -->
       <div class="doc-head">
         <figure v-if="doc.cover" class="doc-fig">
@@ -209,7 +209,7 @@ onMounted(load)
           </li>
         </ul>
       </div>
-    </template>
+    </div>
   </div>
 </template>
 

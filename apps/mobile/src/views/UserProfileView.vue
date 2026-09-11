@@ -91,18 +91,18 @@ watch(
   <div class="page user-page">
     <PageBar :title="user?.nickname ?? '用户主页'" />
 
-    <div v-if="loading" class="skel-wrap">
+    <div v-if="loading" key="loading" class="skel-wrap">
       <div class="skeleton" style="width: 76px; height: 76px; border-radius: 50%; margin: 0 auto 16px"></div>
       <div class="skeleton" style="height: 20px; width: 42%; margin: 0 auto 10px"></div>
       <div class="skeleton" style="height: 13px; width: 60%; margin: 0 auto"></div>
     </div>
 
-    <div v-else-if="error" class="state-wrap">
+    <div v-if="!loading && error" key="error" class="state-wrap">
       <p class="state-title">{{ error }}</p>
       <router-link to="/"><van-button size="small" plain class="state-btn">回首页</van-button></router-link>
     </div>
 
-    <template v-else-if="user">
+    <div v-if="!loading && !error && user" key="profile" class="user-main">
       <!-- 资料 -->
       <div class="profile">
         <img v-if="avatarSrc(user.avatar)" :src="user.avatar" class="p-avatar" alt="" />
@@ -144,16 +144,16 @@ watch(
       </div>
 
       <div class="list-wrap">
-        <template v-if="activeTab === 0">
+        <div v-if="activeTab === 0" key="posts">
           <div v-if="!articles.length" class="empty">
             <p class="muted">还没有发布过帖子</p>
           </div>
           <div v-else class="list">
             <ArticleCard v-for="a in articles" :key="a.id" :article="a" />
           </div>
-        </template>
+        </div>
 
-        <template v-else>
+        <div v-if="activeTab === 1" key="docs">
           <div v-if="docsLoading" class="empty"><span class="spinner"></span></div>
           <div v-else-if="!docs.length" class="empty">
             <p class="muted">还没有创建过文档</p>
@@ -161,9 +161,9 @@ watch(
           <div v-else class="list">
             <DocCard v-for="d in docs" :key="d.id" :doc="d" :show-author="false" />
           </div>
-        </template>
+        </div>
       </div>
-    </template>
+    </div>
   </div>
 </template>
 
