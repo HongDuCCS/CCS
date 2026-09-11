@@ -39,10 +39,7 @@ export function isPhone(): boolean {
 
 if (isPhone()) {
     window.location.assign('https://co-create-m.pages.dev');
-} else {
-    window.location.assign('https://co-create.pages.dev');
 }
-
 // ── 消息未读数（登录后轮询） ──
 async function fetchUnread() {
   if (!auth.isLoggedIn) return

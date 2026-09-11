@@ -46,9 +46,7 @@ export function isPhone(): boolean {
     return /iPhone|iPod|Android.*Mobile|Windows Phone|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(ua);
 }
 
-if (isPhone()) {
-    window.location.assign('https://co-create-m.pages.dev');
-} else {
+if (!isPhone()) {
     window.location.assign('https://co-create.pages.dev');
 }
 
