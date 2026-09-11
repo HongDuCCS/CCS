@@ -145,8 +145,7 @@ onMounted(loadArticle)
 
 <template>
   <div class="page write-page">
-    <!-- 新建时是底部导航的一个栏目（无返回键）；编辑已有文章时保留返回 -->
-    <PageBar :title="isEdit ? '编辑文章' : '写文章'" :back="isEdit">
+    <PageBar :title="isEdit ? '编辑文章' : '写文章'">
       <template #right>
         <button class="bar-save press" type="button" :disabled="saving" @click="submit">
           {{ saving ? '保存中' : '保存' }}

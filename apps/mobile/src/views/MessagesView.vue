@@ -60,7 +60,7 @@ function openNotification(n: NotificationItem) {
 
 <template>
   <div class="page msg-page">
-    <PageBar title="消息" :back="false">
+    <PageBar title="消息">
       <template #right><ThemeToggle /></template>
     </PageBar>
 

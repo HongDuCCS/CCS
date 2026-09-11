@@ -77,7 +77,7 @@ function clearSearch() {
 
 <template>
   <div class="page cat-page">
-    <PageBar title="分类" :back="false" show-search />
+    <PageBar title="分类" show-search />
 
     <!-- 栏目切换（图标 + 文字，可横滑） -->
     <van-tabs

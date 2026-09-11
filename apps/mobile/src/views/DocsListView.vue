@@ -105,7 +105,7 @@ onMounted(() => {
 
 <template>
   <div class="page docs-page">
-    <PageBar title="文档" :back="false" show-search show-theme />
+    <PageBar title="文档" show-search show-theme />
 
     <!-- 全部 / 我的 -->
     <div class="scope-bar">

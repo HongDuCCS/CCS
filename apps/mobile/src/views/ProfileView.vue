@@ -11,7 +11,7 @@ const auth = useAuthStore()
 
 <template>
   <div class="page profile-page">
-    <PageBar title="我的" :back="false">
+    <PageBar title="我的">
       <template #right>
         <button
           class="gear-btn press"
