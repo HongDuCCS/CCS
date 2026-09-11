@@ -3,12 +3,12 @@
 // - 管理员：保存即发布；普通成员：保存为投稿，等待管理员审核
 // - 分类为「社区新闻」的文章仅管理员可发布
 import { computed, onMounted, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { api } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import type { Article } from '@/types'
 import { CATEGORY_LABELS } from '@/types'
-import { showFailToast, showSuccessToast } from 'vant'
+import { showConfirmDialog, showFailToast, showSuccessToast } from 'vant'
 import MarkdownEditor from '@/components/MarkdownEditor.vue'
 import PageBar from '@/components/PageBar.vue'
 import Icon from '@/components/Icon.vue'
@@ -103,11 +103,13 @@ async function submit() {
     if (isEdit.value) {
       await api.patch(`/api/articles/${editId.value}`, body)
       showSuccessToast('已保存')
+      saved.value = true
       if (auth.isAdmin) router.replace(`/article/${editId.value}`)
       else router.replace('/my-articles')
     } else {
       const res = await api.post<{ ok: boolean; id: number; message?: string }>('/api/articles', body)
       showSuccessToast(res.message || '已保存')
+      saved.value = true
       if (auth.isAdmin) router.replace(`/article/${res.id}`)
       else router.replace('/my-articles')
     }
@@ -118,12 +120,33 @@ async function submit() {
   }
 }
 
+// ── 离开确认：写文章是底部导航的一个栏目，切走会丢内容 ──
+const saved = ref(false)
+const dirty = computed(() => !saved.value && (title.value.trim().length > 0 || content.value.trim().length > 0))
+
+onBeforeRouteLeave(async () => {
+  if (!dirty.value) return true
+  try {
+    await showConfirmDialog({
+      title: '离开写文章？',
+      message: '当前内容还没有保存，离开后会丢失。',
+      confirmButtonText: '离开',
+      cancelButtonText: '继续写',
+      confirmButtonColor: 'var(--danger)',
+    })
+    return true
+  } catch {
+    return false
+  }
+})
+
 onMounted(loadArticle)
 </script>
 
 <template>
   <div class="page write-page">
-    <PageBar :title="isEdit ? '编辑文章' : '写文章'">
+    <!-- 新建时是底部导航的一个栏目（无返回键）；编辑已有文章时保留返回 -->
+    <PageBar :title="isEdit ? '编辑文章' : '写文章'" :back="isEdit">
       <template #right>
         <button class="bar-save press" type="button" :disabled="saving" @click="submit">
           {{ saving ? '保存中' : '保存' }}

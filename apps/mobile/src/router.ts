@@ -67,18 +67,18 @@ const router = createRouter({
       name: 'login',
       component: () => import('@/views/LoginView.vue'),
     },
-    // ── 写作 ──
+    // ── 写作（底部导航「写文章」入口）──
     {
       path: '/write',
       name: 'write',
       component: () => import('@/views/ArticleEditView.vue'),
-      meta: { requiresAuth: true, tab: false },
+      meta: { requiresAuth: true },
     },
     {
       path: '/write/:id',
       name: 'write-edit',
       component: () => import('@/views/ArticleEditView.vue'),
-      meta: { requiresAuth: true, tab: false },
+      meta: { requiresAuth: true },
     },
     {
       path: '/my-articles',

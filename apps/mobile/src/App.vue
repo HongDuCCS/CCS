@@ -66,6 +66,7 @@ onBeforeUnmount(() => {
 const TABS = [
   { to: '/', name: 'home', label: '首页' },
   { to: '/category', name: 'news', label: '分类' },
+  { to: '/write', name: 'edit', label: '写文章' },
   { to: '/messages', name: 'bell', label: '消息' },
   { to: '/profile', name: 'user', label: '我的' },
 ]
