@@ -47,6 +47,17 @@ watch(
 watch(() => route.path, fetchUnread)
 
 onMounted(fetchUnread)
+onMounted(() => {
+  // 空闲时预取底部 Tab 的页面 chunk，避免切换时出现瞬时空白
+  const prefetch = () => {
+    import('@/views/DocsListView.vue').catch(() => {})
+    import('@/views/CategoryView.vue').catch(() => {})
+    import('@/views/MessagesView.vue').catch(() => {})
+  }
+  const w = window as Window & { requestIdleCallback?: (cb: () => void) => number }
+  if (typeof w.requestIdleCallback === 'function') w.requestIdleCallback(prefetch)
+  else setTimeout(prefetch, 1500)
+})
 onBeforeUnmount(() => {
   if (unreadTimer) clearInterval(unreadTimer)
 })
@@ -65,18 +76,10 @@ const showTabbar = computed(() => route.meta.tab !== false)
 
 <template>
   <div class="app-shell">
-    <!-- 页面切换：懒加载的路由组件必须由 Suspense 承接，
-         否则 Transition 会在 chunk 解析前拿到注释节点，报 parentNode of null -->
-    <router-view v-slot="{ Component }">
-      <transition name="fade" mode="out-in">
-        <suspense :timeout="200">
-          <component :is="Component" />
-          <template #fallback>
-            <div class="route-loading"><span class="spinner"></span></div>
-          </template>
-        </suspense>
-      </transition>
-    </router-view>
+    <!-- 页面切换：不用 Transition/Suspense 包裹懒加载的路由组件
+         （两者与动态组件的组合会在 chunk 解析前后拿到空 vnode，导致 parentNode / unmount(null) 报错）；
+         App 壳的 Tab 切换本就是瞬时切换，不需要淡入淡出 -->
+    <router-view />
 
     <!-- 底部导航（App 感核心）：隐藏于文章详情 / 登录等全屏页 -->
     <van-tabbar v-if="showTabbar" route safe-area-inset-bottom>
@@ -100,14 +103,6 @@ const showTabbar = computed(() => route.meta.tab !== false)
 <style scoped>
 .app-shell {
   height: 100%;
-}
-
-/* 懒加载页面解析期间的占位 */
-.route-loading {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 60vh;
 }
 
 .tab-badge {
