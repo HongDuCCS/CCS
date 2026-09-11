@@ -107,10 +107,15 @@ html.dark {
 
 /* ══ 底部导航：圆角毛玻璃胶囊 ══ */
 .tabbar-glass.van-tabbar {
+  /* Vant 自带 width:100%，若不改成 auto，right 会被忽略 → 胶囊偏左、右侧溢出 */
+  width: auto;
   left: 14px;
   right: 14px;
   bottom: calc(12px + env(safe-area-inset-bottom));
-  height: 58px;
+  margin: 0 auto;
+  box-sizing: border-box; /* Vant 默认 content-box，边框会额外撑宽 */
+  --van-tabbar-height: 58px;
+  height: var(--van-tabbar-height);
   padding-bottom: 0;
   border-radius: 22px;
   border: 1px solid var(--glass-border);
@@ -119,6 +124,11 @@ html.dark {
   overflow: hidden;
   -webkit-backdrop-filter: blur(18px) saturate(180%);
   backdrop-filter: blur(18px) saturate(180%);
+}
+
+/* Vant 给选中项铺了一层不透明底色，会破坏毛玻璃观感；选中态用图标圆角底表达 */
+.tabbar-glass .van-tabbar-item--active {
+  background-color: transparent;
 }
 
 /* 不支持毛玻璃时退化为不透明，保证可读性 */
