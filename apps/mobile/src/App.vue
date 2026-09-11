@@ -65,9 +65,16 @@ const showTabbar = computed(() => route.meta.tab !== false)
 
 <template>
   <div class="app-shell">
+    <!-- 页面切换：懒加载的路由组件必须由 Suspense 承接，
+         否则 Transition 会在 chunk 解析前拿到注释节点，报 parentNode of null -->
     <router-view v-slot="{ Component }">
       <transition name="fade" mode="out-in">
-        <component :is="Component" />
+        <suspense :timeout="200">
+          <component :is="Component" />
+          <template #fallback>
+            <div class="route-loading"><span class="spinner"></span></div>
+          </template>
+        </suspense>
       </transition>
     </router-view>
 
@@ -93,6 +100,14 @@ const showTabbar = computed(() => route.meta.tab !== false)
 <style scoped>
 .app-shell {
   height: 100%;
+}
+
+/* 懒加载页面解析期间的占位 */
+.route-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 60vh;
 }
 
 .tab-badge {

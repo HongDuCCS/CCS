@@ -159,10 +159,9 @@ async function remove(c: Comment) {
         </div>
       </li>
     </ul>
-  </section>
 
-  <!-- 底部输入条 -->
-  <div class="composer">
+    <!-- 底部输入条（放在根节点内，保持组件单根） -->
+    <div class="composer">
     <div v-if="auth.isLoggedIn" class="composer-inner">
       <img v-if="avatarSrc(auth.user?.avatar)" :src="auth.user!.avatar!" class="me-avatar" alt="" />
       <span v-else class="me-avatar me-fallback">{{ (auth.user?.nickname ?? '我').slice(0, 1) }}</span>
@@ -191,7 +190,8 @@ async function remove(c: Comment) {
     <router-link v-else class="composer-login" :to="{ name: 'login', query: { redirect: route.fullPath } }">
       登录后参与评论
     </router-link>
-  </div>
+    </div>
+  </section>
 </template>
 
 <style scoped>
