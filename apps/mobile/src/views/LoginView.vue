@@ -2,6 +2,7 @@
 import { reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { persistCookies } from '@/plugins/cookieSync'
 import { showSuccessToast, showFailToast } from 'vant'
 import PageBar from '@/components/PageBar.vue'
 
@@ -9,7 +10,7 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 
-const form = reactive({ username: '', password: '' })
+const form = reactive({ username: localStorage.getItem('ccs-last-username') ?? '', password: '' })
 const submitting = ref(false)
 
 // 邀请码入口（登录页直接输入邀请码即可进入邀请函页）
@@ -33,6 +34,9 @@ async function onSubmit() {
   submitting.value = true
   try {
     await auth.login(form.username.trim(), form.password)
+    // 记住用户名（密码不落本地），并把会话 cookie 落盘，避免 App 重开掉登录
+    localStorage.setItem('ccs-last-username', form.username.trim())
+    void persistCookies()
     showSuccessToast(`欢迎回来，${auth.user?.nickname ?? ''}`)
     const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/'
     router.replace(redirect)

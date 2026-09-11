@@ -1,0 +1,16 @@
+{
+  "name": "ccs-cookie-sync",
+  "version": "1.0.0",
+  "description": "CCS 移动端本地 Capacitor 插件：把 WebView 的 Cookie 落盘（CookieManager.flush），避免 App 被杀进程后丢失登录态",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "files": ["android/", "index.js", "index.d.ts"],
+  "capacitor": {
+    "android": {
+      "src": "android"
+    }
+  },
+  "peerDependencies": {
+    "@capacitor/core": ">=7.0.0"
+  }
+}

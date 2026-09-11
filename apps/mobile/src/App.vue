@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { Capacitor } from '@capacitor/core'
+import { App as NativeApp } from '@capacitor/app'
 import { useAuthStore } from '@/stores/auth'
 import { useThemeStore } from '@/stores/theme'
 import { api } from '@/api'
+import { persistCookies } from '@/plugins/cookieSync'
 import Icon from '@/components/Icon.vue'
 import SearchOverlay from '@/components/SearchOverlay.vue'
 
@@ -13,6 +16,18 @@ const theme = useThemeStore()
 const unreadCount = ref(0)
 
 theme.init()
+
+// ── 原生 App：退到后台时把会话 Cookie 落盘，避免进程被回收后掉登录 ──
+let nativeListeners: { remove: () => void }[] = []
+
+function setupCookiePersist() {
+  if (!Capacitor.isNativePlatform()) return
+  const onPause = () => void persistCookies()
+  NativeApp.addListener('pause', onPause).then((h) => nativeListeners.push(h))
+  NativeApp.addListener('appStateChange', ({ isActive }) => {
+    if (!isActive) void persistCookies()
+  }).then((h) => nativeListeners.push(h))
+}
 
 // ── 消息未读数：登录后轮询（App 壳上的角标） ──
 let unreadTimer: ReturnType<typeof setInterval> | null = null
@@ -47,6 +62,7 @@ watch(
 watch(() => route.path, fetchUnread)
 
 onMounted(fetchUnread)
+onMounted(setupCookiePersist)
 onMounted(() => {
   // 空闲时预取底部 Tab 的页面 chunk，避免切换时出现瞬时空白
   const prefetch = () => {
@@ -60,6 +76,8 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   if (unreadTimer) clearInterval(unreadTimer)
+  nativeListeners.forEach((h) => h.remove())
+  nativeListeners = []
 })
 
 // 当前 Tab（van-tabbar route 模式根据 to 自动激活）
