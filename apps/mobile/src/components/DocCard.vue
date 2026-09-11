@@ -37,9 +37,9 @@ function go() {
               loading="lazy"
               decoding="async"
             />
-            <span v-else class="dc-avatar dc-avatar-fallback">{{ doc.author_name.slice(0, 1) }}</span>
+            <span v-else class="dc-avatar dc-avatar-fallback">{{ (doc.author_name || '?').slice(0, 1) }}</span>
           </span>
-          <span class="dc-author">{{ doc.author_name }}</span>
+          <span class="dc-author">{{ doc.author_name || '匿名' }}</span>
         </template>
         <span class="dc-time num">{{ timeAgo(doc.updated_at) }}更新</span>
       </div>

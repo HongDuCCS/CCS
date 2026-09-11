@@ -132,8 +132,10 @@ app.get('/api/users/:username', async (c) => {
   if (!user || user.status !== 'active') return jsonError('用户不存在', 404)
 
   const { results } = await c.env.DB.prepare(
-    `SELECT a.id, a.title, a.summary, a.category, a.cover, a.published_at, a.created_at
-     FROM articles a
+    `SELECT a.id, a.title, a.summary, a.category, a.cover, a.status,
+            a.published_at, a.created_at, a.updated_at,
+            u.nickname AS author_name, u.username AS author_username, u.avatar AS author_avatar
+     FROM articles a JOIN users u ON u.id = a.author_id
      WHERE a.author_id = ? AND a.status = 'published'
      ORDER BY a.published_at DESC LIMIT 50`,
   )

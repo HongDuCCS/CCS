@@ -9,8 +9,10 @@ const props = defineProps<{ article: ArticleListItem }>()
 const router = useRouter()
 
 const categoryLabel = computed(
-  () => CATEGORY_LABELS[props.article.category] ?? props.article.category,
+  () => CATEGORY_LABELS[props.article.category] ?? props.article.category ?? '其他',
 )
+const authorName = computed(() => props.article.author_name || '匿名')
+const authorInitial = computed(() => authorName.value.slice(0, 1))
 
 function go() {
   router.push(`/article/${props.article.id}`)
@@ -36,9 +38,9 @@ function go() {
             loading="lazy"
             decoding="async"
           />
-          <span v-else class="pc-avatar pc-avatar-fallback">{{ article.author_name.slice(0, 1) }}</span>
+          <span v-else class="pc-avatar pc-avatar-fallback">{{ authorInitial }}</span>
         </span>
-        <span class="pc-author">{{ article.author_name }}</span>
+        <span class="pc-author">{{ authorName }}</span>
       </div>
     </div>
     <div v-if="article.cover" class="pc-cover">
