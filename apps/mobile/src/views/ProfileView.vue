@@ -32,7 +32,11 @@ const auth = useAuthStore()
       <van-button type="primary" block class="guest-login-btn" to="/login">
         登录
       </van-button>
-      <p class="guest-note muted">登录后可参与评论、接收消息通知</p>
+      <p class="guest-note muted">登录后可参与评论、写文章、接收消息通知</p>
+      <div class="guest-alt">
+        <router-link class="guest-alt-btn press" to="/apply">申请加入</router-link>
+        <router-link class="guest-alt-btn press" to="/login">我有邀请码</router-link>
+      </div>
     </div>
 
     <!-- ── 已登录：个人信息 ── -->
@@ -163,6 +167,29 @@ const auth = useAuthStore()
 .guest-note {
   margin-top: 16px;
   font-size: 12px;
+}
+
+.guest-alt {
+  display: flex;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.guest-alt-btn {
+  flex: 1;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.guest-alt-btn:hover {
+  text-decoration: none;
 }
 
 /* 已登录 */

@@ -112,6 +112,7 @@ const ICONS: Record<string, string[]> = {
     'M14 2v6h6',
   ],
   list: ['M8 6h13', 'M8 12h13', 'M8 18h13', 'M3 6h.01', 'M3 12h.01', 'M3 18h.01'],
+  check: ['m20 6-11 11-5-5'],
 }
 
 const paths = ICONS[props.name] ?? []

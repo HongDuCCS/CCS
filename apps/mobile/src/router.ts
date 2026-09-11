@@ -67,6 +67,18 @@ const router = createRouter({
       name: 'login',
       component: () => import('@/views/LoginView.vue'),
     },
+    // ── 加入：自主申请 / 邀请码 ──
+    {
+      path: '/apply',
+      name: 'apply',
+      component: () => import('@/views/ApplyView.vue'),
+    },
+    {
+      path: '/invite/:code',
+      name: 'invite',
+      component: () => import('@/views/InviteJoinView.vue'),
+      meta: { tab: false },
+    },
     // ── 写作（底部导航「写文章」入口）──
     {
       path: '/write',

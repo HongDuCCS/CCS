@@ -12,6 +12,19 @@ const auth = useAuthStore()
 const form = reactive({ username: '', password: '' })
 const submitting = ref(false)
 
+// 邀请码入口（登录页直接输入邀请码即可进入邀请函页）
+const inviteOpen = ref(false)
+const inviteCode = ref('')
+
+function goInvite() {
+  const code = inviteCode.value.trim().toUpperCase()
+  if (!code) {
+    showFailToast('请输入邀请码')
+    return
+  }
+  router.push(`/invite/${encodeURIComponent(code)}`)
+}
+
 async function onSubmit() {
   if (!form.username.trim() || !form.password) {
     showFailToast('请输入用户名和密码')
@@ -71,7 +84,23 @@ async function onSubmit() {
         </button>
       </van-form>
 
-      <p class="login-foot muted">还不是成员？请移步桌面网页版「申请加入」</p>
+      <div class="login-alt">
+        <button class="alt-btn press" type="button" @click="router.push('/apply')">申请加入</button>
+        <button class="alt-btn press" type="button" @click="inviteOpen = !inviteOpen">我有邀请码</button>
+      </div>
+
+      <div v-if="inviteOpen" class="invite-row">
+        <input
+          v-model="inviteCode"
+          class="invite-input num"
+          placeholder="输入邀请码，如 CCS2026"
+          maxlength="20"
+          @keyup.enter="goInvite"
+        />
+        <button class="invite-go press" type="button" @click="goInvite">进入</button>
+      </div>
+
+      <p class="login-foot muted">凭邀请码加入无需审核，直接成为社区成员</p>
     </div>
   </div>
 </template>
@@ -181,8 +210,63 @@ async function onSubmit() {
 
 .login-foot {
   text-align: center;
-  margin-top: 34px;
+  margin-top: 20px;
   font-size: 12px;
   line-height: 1.9;
+}
+
+/* 申请加入 / 邀请码 */
+.login-alt {
+  display: flex;
+  gap: 10px;
+  margin-top: 22px;
+}
+
+.alt-btn {
+  flex: 1;
+  height: 42px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.invite-row {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.invite-input {
+  flex: 1;
+  min-width: 0;
+  height: 42px;
+  padding: 0 13px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--text);
+  font-size: 14.5px;
+  letter-spacing: 0.08em;
+  font-family: inherit;
+  outline: none;
+}
+
+.invite-input:focus {
+  border-color: var(--border-strong);
+}
+
+.invite-go {
+  flex-shrink: 0;
+  padding: 0 20px;
+  height: 42px;
+  border: none;
+  border-radius: 12px;
+  background: var(--brand);
+  color: var(--on-brand);
+  font-size: 14px;
+  font-weight: 700;
 }
 </style>
