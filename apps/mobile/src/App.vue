@@ -65,7 +65,6 @@ onBeforeUnmount(() => {
 // 当前 Tab（van-tabbar route 模式根据 to 自动激活）
 const TABS = [
   { to: '/', name: 'home', label: '首页' },
-  { to: '/docs', name: 'fileText', label: '文档' },
   { to: '/category', name: 'news', label: '分类' },
   { to: '/messages', name: 'bell', label: '消息' },
   { to: '/profile', name: 'user', label: '我的' },

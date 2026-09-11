@@ -4,13 +4,18 @@ import { useRoute, useRouter } from 'vue-router'
 import { useArticleFeed } from '@/composables/useArticleFeed'
 import { CATEGORY_LABELS } from '@/types'
 import ArticleCard from '@/components/ArticleCard.vue'
+import DocFeedList from '@/components/DocFeedList.vue'
 import PageBar from '@/components/PageBar.vue'
 import Icon from '@/components/Icon.vue'
 
 const route = useRoute()
 const router = useRouter()
 
-const CATS = Object.entries(CATEGORY_LABELS).map(([key, label]) => ({ key, label }))
+// 文章分类 + 文档（文档作为分类页里的一个栏目）
+const CATS = [
+  ...Object.entries(CATEGORY_LABELS).map(([key, label]) => ({ key, label })),
+  { key: 'docs', label: '文档' },
+]
 const DEFAULT_CAT = 'news'
 
 /** 分类图标（顶部滑条展示） */
@@ -19,6 +24,7 @@ const CAT_ICONS: Record<string, string> = {
   project: 'rocket',
   knowledge: 'book',
   event: 'calendar',
+  docs: 'fileText',
 }
 
 // ── 两种模式：栏目浏览（?c=news） / 检索结果（?q=文字） ──
@@ -50,6 +56,8 @@ watch(
 // 检索词变化即触发 feed 重置（category 置空表示全栏目）
 const searchMode = computed(() => keyword.value.length > 0)
 const category = computed(() => (searchMode.value ? '' : activeKey.value))
+/** 「文档」栏目：展示文档卡片流而不是文章列表 */
+const docsMode = computed(() => !searchMode.value && activeKey.value === 'docs')
 
 const { items, total, loading, finished, refreshing, error, loadMore, refresh } =
   useArticleFeed({ category, keyword })
@@ -100,21 +108,28 @@ function clearSearch() {
       </button>
     </div>
 
-    <!-- 文章列表 -->
+    <!-- 文章列表 / 文档列表 -->
     <div class="dir-wrap">
-      <van-pull-refresh v-model="refreshing" @refresh="refresh">
-        <template v-if="error">
-          <p class="paper-note">{{ error }}</p>
-        </template>
+      <!-- 「文档」栏目：文档卡片流 -->
+      <DocFeedList
+        v-if="docsMode"
+        empty-text="还没有文档"
+        empty-hint="在桌面网页版「文档中心」新建一篇试试"
+      />
 
-        <template v-else-if="loading && !items.length">
+      <van-pull-refresh v-if="!docsMode" v-model="refreshing" @refresh="refresh">
+        <div v-if="error" key="error">
+          <p class="paper-note">{{ error }}</p>
+        </div>
+
+        <div v-if="!error && loading && !items.length" key="loading">
           <div v-for="i in 5" :key="i" class="skel-line">
             <div class="skeleton" style="height: 13px; width: 96%"></div>
             <div class="skeleton" style="height: 11px; width: 40%"></div>
           </div>
-        </template>
+        </div>
 
-        <template v-else>
+        <div v-if="!error && (!loading || items.length)" key="list">
           <div class="feed-list">
             <ArticleCard v-for="a in items" :key="a.id" :article="a" />
           </div>
@@ -128,7 +143,7 @@ function clearSearch() {
             <p class="state-title">{{ searchMode ? '没有检索到相关内容' : '该栏目暂无帖子' }}</p>
             <p class="muted">换个栏目或关键词看看吧</p>
           </div>
-        </template>
+        </div>
       </van-pull-refresh>
     </div>
   </div>

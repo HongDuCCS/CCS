@@ -55,19 +55,34 @@ const auth = useAuthStore()
       </div>
 
       <div class="me-links">
-        <router-link :to="`/user/${auth.user?.username}`" class="me-link press">
+        <router-link to="/write" class="me-link press">
           <Icon name="edit" :size="16" class="ml-ic" />
-          <span class="ml-label">我的帖子</span>
+          <span class="ml-label">写文章</span>
+          <Icon name="chevronRight" :size="14" class="ml-arrow" />
+        </router-link>
+        <router-link to="/my-articles" class="me-link press">
+          <Icon name="fileText" :size="16" class="ml-ic" />
+          <span class="ml-label">我的文章</span>
+          <Icon name="chevronRight" :size="14" class="ml-arrow" />
+        </router-link>
+        <router-link :to="`/user/${auth.user?.username}`" class="me-link press">
+          <Icon name="user" :size="16" class="ml-ic" />
+          <span class="ml-label">我的主页</span>
           <Icon name="chevronRight" :size="14" class="ml-arrow" />
         </router-link>
         <router-link to="/docs?mine=1" class="me-link press">
-          <Icon name="fileText" :size="16" class="ml-ic" />
+          <Icon name="book" :size="16" class="ml-ic" />
           <span class="ml-label">我的文档</span>
           <Icon name="chevronRight" :size="14" class="ml-arrow" />
         </router-link>
         <router-link to="/messages" class="me-link press">
           <Icon name="bell" :size="16" class="ml-ic" />
           <span class="ml-label">消息通知</span>
+          <Icon name="chevronRight" :size="14" class="ml-arrow" />
+        </router-link>
+        <router-link v-if="auth.isAdmin" to="/admin" class="me-link press">
+          <Icon name="settings" :size="16" class="ml-ic" />
+          <span class="ml-label">管理后台</span>
           <Icon name="chevronRight" :size="14" class="ml-arrow" />
         </router-link>
       </div>

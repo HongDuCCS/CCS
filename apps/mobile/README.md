@@ -16,14 +16,15 @@ apps/mobile/
 ├── capacitor.config.ts # App 壳配置（appId / appName / webDir）
 └── src/
     ├── style.css       # 主题 token（纸感/暖墨夜色）+ Vant 变量映射 + Markdown 排版
-    ├── App.vue         # 外壳：路由出口 + 底部 TabBar（首页/文档/分类/消息/我的）
-    ├── router.ts       # 路由（含登录守卫）
+    ├── App.vue         # 外壳：路由出口 + 底部圆角毛玻璃 TabBar（首页/分类/消息/我的）
+    ├── router.ts       # 路由（含登录守卫与管理员守卫）
     ├── api.ts / types.ts / stores/  # 请求封装（错误带状态码）、类型、状态（auth 与桌面版同款，theme 支持跟随系统）
     ├── composables/useArticleFeed.ts  # 帖子流：下拉刷新 + 上拉加载（分类/关键词自动重置）
-    ├── markdown/ utils/sanitize.ts    # Markdown 渲染管线（bytemd Viewer + KaTeX + 高亮 + 消毒）
+    ├── markdown/ utils/sanitize.ts    # Markdown 渲染管线（bytemd Viewer/Editor + KaTeX + 高亮 + 消毒）
     ├── utils/contact.ts               # 联系方式（与桌面同一份 [{platform,value}] JSON 形状）
-    └── views/          # Home / DocsListView / DocView / DocFileView / Category / Article
-                        # UserProfile / Messages / Profile / Settings / Login
+    └── views/          # Home / Category（含文档栏目）/ Article / ArticleEdit（写文章）/ MyArticles
+                        # DocsListView / DocView / DocFileView / UserProfile / Messages / Profile / Settings / Login
+                        # admin/ AdminHome / AdminArticles / AdminApplications / AdminUsers / AdminInvites
 ```
 
 ## 内容功能（与桌面版对齐）
@@ -32,14 +33,18 @@ apps/mobile/
 | --- | --- | --- |
 | 帖子流 | 首页 / 分类 | 下拉刷新 + 触底加载；卡片式帖子流 |
 | 帖子详情 | 帖子卡片 | 作者行 → 个人主页；评论区支持**回复（树形）**、删除 |
-| 文档中心 | 底部「文档」Tab | 全部 / 我的；点进某篇文档看它**自己的**文件与文件夹 |
+| 文档 | 分类 → 「文档」栏目 | 文档卡片流；点进某篇文档看它**自己的**文件与文件夹 |
 | 文件阅读 | 文档内部文件 | Markdown 正文 + **目录抽屉** + 文档评论（支持回复） |
+| 写文章 | 我的 → 写文章（`/write`） | Markdown 编辑器（bytemd）、分类/摘要/封面；管理员保存即发布，成员投稿待审 |
+| 我的文章 | 我的 → 我的文章 | 自己写的全部文章（含待审核），可编辑 / 删除 / 查看 |
 | 全局搜索 | 页眉搜索按钮 | 帖子 / 用户 / 文档 三个范围 |
 | 个人主页 | 头像、昵称 | 资料 + 联系方式（点按复制）+ TA 的帖子 / TA 的文档 |
 | 消息 | 底部「消息」Tab | 评论与回复通知，区分「评论了你的帖子」「评论了你的文档」等 |
-| 我的 | 底部「我的」Tab | 我的帖子 / 我的文档 / 消息通知入口 |
+| 我的 | 底部「我的」Tab | 写文章 / 我的文章 / 我的主页 / 我的文档 / 消息通知 |
+| 管理后台 | 我的 → 管理后台（仅管理员） | 概览统计、文章管理与上下架、申请审核、成员管理、邀请码 |
 
-> 说明：新建文档、撰写与编辑正文、后台管理仍在桌面网页版进行；移动端聚焦阅读、检索与互动。
+> 说明：新建**文档**（往文档里放文件与文件夹）仍在桌面网页版进行；文章写作、阅读、检索、互动与后台管理都可以在移动端完成。
+
 
 ## 本地开发
 

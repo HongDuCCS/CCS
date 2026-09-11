@@ -20,7 +20,6 @@ const router = createRouter({
       path: '/docs',
       name: 'docs',
       component: () => import('@/views/DocsListView.vue'),
-      meta: { tab: true },
     },
     {
       path: '/docs/:id',
@@ -68,6 +67,56 @@ const router = createRouter({
       name: 'login',
       component: () => import('@/views/LoginView.vue'),
     },
+    // ── 写作 ──
+    {
+      path: '/write',
+      name: 'write',
+      component: () => import('@/views/ArticleEditView.vue'),
+      meta: { requiresAuth: true, tab: false },
+    },
+    {
+      path: '/write/:id',
+      name: 'write-edit',
+      component: () => import('@/views/ArticleEditView.vue'),
+      meta: { requiresAuth: true, tab: false },
+    },
+    {
+      path: '/my-articles',
+      name: 'my-articles',
+      component: () => import('@/views/MyArticlesView.vue'),
+      meta: { requiresAuth: true },
+    },
+    // ── 管理后台（仅管理员）──
+    {
+      path: '/admin',
+      name: 'admin',
+      component: () => import('@/views/admin/AdminHomeView.vue'),
+      meta: { requiresAuth: true, requiresAdmin: true },
+    },
+    {
+      path: '/admin/articles',
+      name: 'admin-articles',
+      component: () => import('@/views/admin/AdminArticlesView.vue'),
+      meta: { requiresAuth: true, requiresAdmin: true },
+    },
+    {
+      path: '/admin/applications',
+      name: 'admin-applications',
+      component: () => import('@/views/admin/AdminApplicationsView.vue'),
+      meta: { requiresAuth: true, requiresAdmin: true },
+    },
+    {
+      path: '/admin/users',
+      name: 'admin-users',
+      component: () => import('@/views/admin/AdminUsersView.vue'),
+      meta: { requiresAuth: true, requiresAdmin: true },
+    },
+    {
+      path: '/admin/invites',
+      name: 'admin-invites',
+      component: () => import('@/views/admin/AdminInvitesView.vue'),
+      meta: { requiresAuth: true, requiresAdmin: true },
+    },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 })
@@ -78,6 +127,10 @@ router.beforeEach(async (to) => {
 
   if (to.meta.requiresAuth && !auth.isLoggedIn) {
     return { name: 'login', query: { redirect: to.fullPath } }
+  }
+  // 后台页面仅管理员可进，其他人静默回到「我的」
+  if (to.meta.requiresAdmin && !auth.isAdmin) {
+    return { name: 'profile' }
   }
   return true
 })
