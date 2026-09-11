@@ -60,6 +60,8 @@ const router = createRouter({
       path: '/article/:id',
       name: 'article',
       component: () => import('@/views/ArticleView.vue'),
+      // 阅读页沉浸：底部让位给评论输入条
+      meta: { tab: false },
     },
     {
       path: '/login',

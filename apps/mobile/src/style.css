@@ -36,6 +36,12 @@
   --code-bg: #efede8;
   --code-color: #7a2e26;
 
+  /* ── 底部导航：圆角毛玻璃胶囊 ── */
+  --tabbar-space: 96px; /* 页面底部需要预留的空间（胶囊高 58 + 下边距 12 + 余量） */
+  --glass-bg: rgba(255, 255, 255, 0.68);
+  --glass-border: rgba(255, 255, 255, 0.55);
+  --glass-shadow: 0 10px 30px rgba(20, 18, 15, 0.14), 0 2px 8px rgba(20, 18, 15, 0.06);
+
   /* ── Vant 变量 → token ── */
   --van-primary-color: var(--brand);
   --van-success-color: var(--success);
@@ -94,6 +100,59 @@ html.dark {
   --code-bg: #201d19;
   --code-color: #e0a89b;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 3px 12px rgba(0, 0, 0, 0.28);
+  --glass-bg: rgba(30, 27, 23, 0.7);
+  --glass-border: rgba(255, 255, 255, 0.07);
+  --glass-shadow: 0 12px 34px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+/* ══ 底部导航：圆角毛玻璃胶囊 ══ */
+.tabbar-glass.van-tabbar {
+  left: 14px;
+  right: 14px;
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  height: 58px;
+  padding-bottom: 0;
+  border-radius: 22px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  box-shadow: var(--glass-shadow);
+  overflow: hidden;
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  backdrop-filter: blur(18px) saturate(180%);
+}
+
+/* 不支持毛玻璃时退化为不透明，保证可读性 */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .tabbar-glass.van-tabbar {
+    background: var(--card);
+    border-color: var(--border);
+  }
+}
+
+.tabbar-glass .van-tabbar-item {
+  gap: 2px;
+}
+
+/* 图标：选中时带圆角浅色底 */
+.tab-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 26px;
+  border-radius: 13px;
+  color: var(--text-3);
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.tab-ic.active {
+  background: var(--brand-light);
+  color: var(--brand);
+}
+
+.tabbar-glass .van-tabbar-item--active .van-tabbar-item__text {
+  font-weight: 700;
+  color: var(--text);
 }
 
 * {
@@ -101,7 +160,6 @@ html.dark {
   margin: 0;
   padding: 0;
 }
-
 html,
 body,
 #app {

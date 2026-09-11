@@ -214,7 +214,7 @@ function clearSearch() {
   min-height: 0;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  padding: 10px 12px calc(14px + env(safe-area-inset-bottom));
+  padding: 10px 12px calc(var(--tabbar-space) + env(safe-area-inset-bottom));
 }
 
 .feed-list {

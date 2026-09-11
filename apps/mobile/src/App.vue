@@ -81,11 +81,13 @@ const showTabbar = computed(() => route.meta.tab !== false)
          App 壳的 Tab 切换本就是瞬时切换，不需要淡入淡出 -->
     <router-view />
 
-    <!-- 底部导航（App 感核心）：隐藏于文章详情 / 登录等全屏页 -->
-    <van-tabbar v-if="showTabbar" route safe-area-inset-bottom>
+    <!-- 底部导航：圆角毛玻璃悬浮胶囊（隐藏于文章详情 / 文件阅读等全屏页） -->
+    <van-tabbar v-if="showTabbar" class="tabbar-glass" route>
       <van-tabbar-item v-for="t in TABS" :key="t.to" :to="t.to">
         <template #icon="{ active }">
-          <Icon :name="t.name" :size="20" :style="{ color: active ? 'var(--brand)' : 'var(--text-3)' }" />
+          <span class="tab-ic" :class="{ active }">
+            <Icon :name="t.name" :size="19" />
+          </span>
         </template>
         <template #default>
           <span v-if="t.to === '/messages' && unreadCount > 0" class="tab-badge">
@@ -107,8 +109,8 @@ const showTabbar = computed(() => route.meta.tab !== false)
 
 .tab-badge {
   position: absolute;
-  top: 2px;
-  right: calc(50% - 24px);
+  top: 4px;
+  right: calc(50% - 22px);
   min-width: 16px;
   height: 16px;
   padding: 0 4px;

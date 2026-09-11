@@ -170,7 +170,7 @@ watch(
 <style scoped>
 .user-page {
   background: var(--bg);
-  padding-bottom: calc(30px + env(safe-area-inset-bottom));
+  padding-bottom: calc(var(--tabbar-space) + env(safe-area-inset-bottom));
 }
 
 .skel-wrap {

@@ -87,7 +87,7 @@ const auth = useAuthStore()
 <style scoped>
 .profile-page {
   background: var(--bg);
-  padding-bottom: calc(36px + env(safe-area-inset-bottom));
+  padding-bottom: calc(var(--tabbar-space) + env(safe-area-inset-bottom));
 }
 
 .gear-btn {

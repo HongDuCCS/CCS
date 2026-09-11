@@ -206,7 +206,7 @@ onMounted(() => {
   min-height: 0;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  padding: 12px 12px calc(14px + env(safe-area-inset-bottom));
+  padding: 12px 12px calc(var(--tabbar-space) + env(safe-area-inset-bottom));
 }
 
 .doc-list {

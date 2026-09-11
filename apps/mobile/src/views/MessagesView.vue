@@ -129,6 +129,7 @@ function openNotification(n: NotificationItem) {
 <style scoped>
 .msg-page {
   background: var(--bg);
+  padding-bottom: calc(var(--tabbar-space) + env(safe-area-inset-bottom));
 }
 
 .msg-head-note {

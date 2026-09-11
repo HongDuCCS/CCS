@@ -296,7 +296,7 @@ function showAbout() {
 <style scoped>
 .settings-page {
   background: var(--bg);
-  padding-bottom: calc(30px + env(safe-area-inset-bottom));
+  padding-bottom: calc(var(--tabbar-space) + env(safe-area-inset-bottom));
 }
 
 /* 账号行 */

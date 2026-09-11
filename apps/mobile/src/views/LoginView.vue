@@ -79,6 +79,7 @@ async function onSubmit() {
 <style scoped>
 .login-page {
   background: var(--bg);
+  padding-bottom: calc(var(--tabbar-space) + env(safe-area-inset-bottom));
 }
 
 .login-body {
