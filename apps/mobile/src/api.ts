@@ -1,0 +1,43 @@
+// 统一 API 请求封装：同源 /api（生产 Pages 绑定 Worker 路由；本地 dev 由 Vite proxy 转发）
+
+/** 带 HTTP 状态码的错误（用于区分 401/404 与网络故障） */
+export class ApiError extends Error {
+  status: number
+
+  constructor(message: string, status: number) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+  }
+}
+
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch(path, {
+      ...options,
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(options.headers ?? {}),
+      },
+    })
+  } catch {
+    throw new ApiError('网络连接失败，请检查网络后重试', 0)
+  }
+  const data = await res.json().catch(() => null)
+  if (!res.ok) {
+    const message = data?.error ?? `请求失败（${res.status}）`
+    throw new ApiError(message, res.status)
+  }
+  return data as T
+}
+
+export const api = {
+  get: <T>(path: string) => request<T>(path),
+  post: <T>(path: string, body?: unknown) =>
+    request<T>(path, { method: 'POST', body: body ? JSON.stringify(body) : undefined }),
+  patch: <T>(path: string, body?: unknown) =>
+    request<T>(path, { method: 'PATCH', body: body ? JSON.stringify(body) : undefined }),
+  delete: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
+}

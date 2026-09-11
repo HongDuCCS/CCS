@@ -1,0 +1,41 @@
+{
+  "name": "@ccs/mobile",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc -b && vite build",
+    "preview": "vite preview",
+    "typecheck": "vue-tsc -b",
+    "deploy": "pnpm build && wrangler pages deploy dist --project-name ccs-m",
+    "cap:add": "cap add android && cap add ios",
+    "cap:sync": "pnpm build && cap sync"
+  },
+  "dependencies": {
+    "@bytemd/plugin-gfm": "^1.22.0",
+    "@bytemd/plugin-highlight": "^1.22.0",
+    "@bytemd/plugin-math": "^1.22.0",
+    "@capacitor/core": "^8.5.1",
+    "bytemd": "^1.22.0",
+    "hast-util-sanitize": "^4.1.0",
+    "highlight.js": "^11.12.0",
+    "katex": "^0.18.4",
+    "pinia": "^2.3.0",
+    "vant": "^4.10.2",
+    "vue": "^3.5.42",
+    "vue-router": "^4.6.4"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.5.1",
+    "@types/node": "^22.20.1",
+    "@vant/auto-import-resolver": "^1.3.0",
+    "@vitejs/plugin-vue": "^5.2.1",
+    "@vue/tsconfig": "^0.7.0",
+    "typescript": "^5.7.3",
+    "unplugin-vue-components": "^32.1.0",
+    "vite": "^6.4.3",
+    "vue-tsc": "^2.2.0",
+    "wrangler": "^4.129.0"
+  }
+}

@@ -4,3 +4,6 @@ dist/
 .dev.vars
 *.local
 .DS_Store
+apps/mobile/android/
+apps/mobile/ios/
+.pnpm-store/

@@ -1,0 +1,567 @@
+/* ═══════════════════════════════════════════════════════════════════
+   CCS 移动端（App / H5）—— 论坛 · 极简黑白
+   本质是社区论坛 App：信息流卡片、头像互动、Tab 浏览。
+   视觉上保持克制的中性黑白：纸感底色、细线分隔、墨色强调；
+   暗色为「暖墨夜色」。无衬线字体为主，阅读轻快。
+   ═══════════════════════════════════════════════════════════════════ */
+
+:root {
+  color-scheme: light;
+  --font-sans:
+    'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', -apple-system, 'Segoe UI', Roboto,
+    'Helvetica Neue', Arial, sans-serif;
+
+  /* ── 纸与墨 ── */
+  --brand: #16140f; /* 墨（强调色：按钮/选中/链接） */
+  --brand-dark: #000000;
+  --brand-light: #efede7;
+  --on-brand: #ffffff;
+  --bg: #f7f6f3; /* 纸 */
+  --card: #ffffff; /* 卡片 */
+  --bg-soft: #efede8; /* 灰调区域/骨架底 */
+  --hover: #efede7;
+  --text: #1b1915; /* 正文墨 */
+  --text-2: #6f6b63; /* 次级 */
+  --text-3: #a6a198; /* 三级/占位 */
+  --border: #e6e3dc; /* hairline */
+  --border-strong: #cfcbc1;
+  --danger: #9c332a;
+  --danger-bg: #f9efed;
+  --success: #46754d;
+  --success-bg: #eef4ee;
+  --warning: #8a6a16;
+  --warning-bg: #f8f4e6;
+  --shadow: 0 1px 2px rgba(20, 18, 15, 0.03), 0 2px 10px rgba(20, 18, 15, 0.04);
+  --radius: 12px;
+  --code-bg: #efede8;
+  --code-color: #7a2e26;
+
+  /* ── Vant 变量 → token ── */
+  --van-primary-color: var(--brand);
+  --van-success-color: var(--success);
+  --van-danger-color: var(--danger);
+  --van-warning-color: var(--warning);
+  --van-text-color: var(--text);
+  --van-text-color-2: var(--text-2);
+  --van-text-color-3: var(--text-3);
+  --van-active-color: var(--hover);
+  --van-background: var(--bg);
+  --van-background-2: var(--card);
+  --van-background-3: var(--bg-soft);
+  --van-border-color: var(--border);
+  --van-button-primary-color: var(--on-brand);
+  --van-cell-background: var(--card);
+  --van-cell-group-background: transparent;
+  --van-cell-group-title-color: var(--text-2);
+  --van-cell-arrow-color: var(--text-3);
+  --van-popup-background: var(--card);
+  --van-dialog-background: var(--card);
+  --van-action-sheet-background: var(--card);
+  --van-tabbar-background: var(--card);
+  --van-tabbar-item-text-color: var(--text-3);
+  --van-tabbar-item-active-color: var(--text);
+  --van-field-background: transparent;
+  --van-tabs-bottom-bar-color: var(--text);
+  --van-tabs-nav-background: transparent;
+  --van-button-border-radius: 8px;
+  --van-radius-md: 8px;
+  --van-radius-lg: 12px;
+  --van-dialog-border-radius: 12px;
+}
+
+/* 暖墨夜色 */
+html.dark {
+  color-scheme: dark;
+  --brand: #ece5d8;
+  --brand-dark: #f7f2e8;
+  --brand-light: #2a251e;
+  --on-brand: #171410;
+  --bg: #131110;
+  --card: #1c1916;
+  --bg-soft: #24211c;
+  --hover: #26231d;
+  --text: #e9e3d7;
+  --text-2: #a49c8f;
+  --text-3: #6e675c;
+  --border: #2f2b25;
+  --border-strong: #46403a;
+  --danger: #d9907f;
+  --danger-bg: #3a231d;
+  --success: #96bb93;
+  --success-bg: #202c1e;
+  --warning: #d3b264;
+  --warning-bg: #332a15;
+  --code-bg: #201d19;
+  --code-color: #e0a89b;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 3px 12px rgba(0, 0, 0, 0.28);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+}
+
+body {
+  font-family: var(--font-sans);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 15px;
+  line-height: 1.7;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overscroll-behavior-y: none;
+}
+
+a {
+  color: var(--text);
+  text-decoration: none;
+}
+
+img {
+  display: block;
+}
+
+button {
+  font-family: inherit;
+}
+
+time,
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 页面滚动容器 ── */
+.page {
+  height: 100%;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  background: var(--bg);
+}
+
+/* ── 按压反馈 ── */
+.press {
+  transition: background-color 0.15s ease, opacity 0.12s ease, transform 0.1s ease;
+}
+
+.press:active {
+  background: var(--hover);
+}
+
+/* ── 通用文字 ── */
+.muted {
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ellipsis-1 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ellipsis-2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* ── 分类小标签（论坛 tag） ── */
+.cat-tag {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 1px 8px;
+  border-radius: 4px;
+  background: var(--bg-soft);
+  border: 1px solid transparent;
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  line-height: 1.8;
+}
+
+html.dark .cat-tag {
+  border-color: var(--border);
+  background: transparent;
+}
+
+.role-admin {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--brand);
+  color: var(--on-brand);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.9;
+}
+
+/* 内容图片保留原色（论坛内容截图需可读，不做杂志灰度） */
+
+/* ── 骨架 ── */
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  background: var(--bg-soft);
+  border-radius: 6px;
+}
+
+.skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  transform: translateX(-100%);
+  animation: skeleton-shine 1.4s infinite;
+}
+
+html.dark .skeleton::after {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.05), transparent);
+}
+
+@keyframes skeleton-shine {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* ── 加载指示器 ── */
+.spinner {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--brand);
+  border-radius: 50%;
+  animation: spinner-rot 0.7s linear infinite;
+}
+
+@keyframes spinner-rot {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ── 路由过渡 ── */
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.16s ease;
+}
+
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   Markdown 正文：无衬线长文阅读
+   ═══════════════════════════════════════════════════════════════════ */
+.md-body {
+  font-size: 15.5px;
+  line-height: 1.85;
+  word-break: break-word;
+  color: var(--text);
+}
+
+.md-body h1,
+.md-body h2,
+.md-body h3,
+.md-body h4 {
+  margin: 1.6em 0 0.6em;
+  line-height: 1.45;
+  font-weight: 800;
+}
+
+.md-body h1 {
+  font-size: 1.45em;
+  padding-bottom: 0.25em;
+  border-bottom: 1px solid var(--border);
+}
+
+.md-body h2 {
+  font-size: 1.28em;
+  padding-bottom: 0.2em;
+  border-bottom: 1px solid var(--border);
+}
+
+.md-body h3 {
+  font-size: 1.12em;
+}
+
+.md-body p {
+  margin: 0.8em 0;
+}
+
+.md-body a {
+  color: var(--brand);
+}
+
+.md-body strong {
+  font-weight: 700;
+}
+
+.md-body blockquote {
+  border-left: 3px solid var(--border-strong);
+  padding: 0.1em 1em;
+  margin: 1em 0;
+  color: var(--text-2);
+  background: var(--bg-soft);
+  border-radius: 0 8px 8px 0;
+}
+
+.md-body code {
+  font-family: Consolas, 'Courier New', monospace;
+  font-size: 0.85em;
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  padding: 1.5px 6px;
+  border-radius: 5px;
+  color: var(--code-color);
+}
+
+.md-body pre {
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 14px 16px;
+  border-radius: 8px;
+  overflow-x: auto;
+  margin: 1em 0;
+  line-height: 1.7;
+  font-size: 13px;
+}
+
+.md-body pre code {
+  background: none;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font-size: inherit;
+}
+
+.md-body ul,
+.md-body ol {
+  padding-left: 1.7em;
+  margin: 0.6em 0;
+}
+
+.md-body li {
+  margin: 0.3em 0;
+}
+
+.md-body li input[type='checkbox'] {
+  margin-right: 6px;
+  accent-color: var(--brand);
+}
+
+.md-body img {
+  max-width: 100%;
+  border-radius: 8px;
+  margin: 0.8em auto;
+}
+
+.md-body hr {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 1.6em 0;
+}
+
+.md-body table {
+  border-collapse: collapse;
+  margin: 1em 0;
+  font-size: 14px;
+  display: block;
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.md-body th,
+.md-body td {
+  border: 1px solid var(--border);
+  padding: 7px 12px;
+}
+
+.md-body th {
+  background: var(--bg-soft);
+  font-weight: 600;
+}
+
+.md-body iframe {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 480px;
+  border: none;
+  border-radius: 8px;
+  margin: 1em 0;
+  background: #111;
+}
+
+.md-body .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 4px 0;
+}
+
+/* 代码高亮（GitHub 系，明暗两套） */
+.hljs-comment,
+.hljs-quote,
+.hljs-meta {
+  color: #8a857c;
+  font-style: italic;
+}
+
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-subst,
+.hljs-doctag {
+  color: #a02f26;
+  font-weight: 700;
+}
+
+.hljs-string,
+.hljs-regexp,
+.hljs-addition,
+.hljs-selector-attr,
+.hljs-selector-pseudo {
+  color: #3f5f33;
+}
+
+.hljs-number,
+.hljs-literal,
+.hljs-bullet,
+.hljs-link {
+  color: #1f4e79;
+}
+
+.hljs-title,
+.hljs-section,
+.hljs-name,
+.hljs-selector-id,
+.hljs-selector-class {
+  color: #5b3c8f;
+}
+
+.hljs-attr,
+.hljs-attribute,
+.hljs-variable,
+.hljs-template-variable,
+.hljs-type,
+.hljs-tag,
+.hljs-built_in,
+.hljs-symbol,
+.hljs-deletion {
+  color: #37474f;
+}
+
+.hljs-emphasis {
+  font-style: italic;
+}
+
+.hljs-strong {
+  font-weight: 700;
+}
+
+html.dark .hljs-comment,
+html.dark .hljs-quote,
+html.dark .hljs-meta {
+  color: #7d7568;
+}
+
+html.dark .hljs-keyword,
+html.dark .hljs-selector-tag,
+html.dark .hljs-subst,
+html.dark .hljs-doctag {
+  color: #d9907f;
+}
+
+html.dark .hljs-string,
+html.dark .hljs-regexp,
+html.dark .hljs-addition,
+html.dark .hljs-selector-attr,
+html.dark .hljs-selector-pseudo {
+  color: #9dbd92;
+}
+
+html.dark .hljs-number,
+html.dark .hljs-literal,
+html.dark .hljs-bullet,
+html.dark .hljs-link {
+  color: #8db8dc;
+}
+
+html.dark .hljs-title,
+html.dark .hljs-section,
+html.dark .hljs-name,
+html.dark .hljs-selector-id,
+html.dark .hljs-selector-class {
+  color: #c3a6e3;
+}
+
+html.dark .hljs-attr,
+html.dark .hljs-attribute,
+html.dark .hljs-variable,
+html.dark .hljs-template-variable,
+html.dark .hljs-type,
+html.dark .hljs-tag,
+html.dark .hljs-built_in,
+html.dark .hljs-symbol,
+html.dark .hljs-deletion {
+  color: #aeb8b4;
+}
+
+/* ── Vant 组件细节 ── */
+.van-tabbar {
+  border-top: 1px solid var(--border);
+  box-shadow: none;
+}
+
+.van-tabbar-item__text {
+  font-size: 11px;
+  letter-spacing: 0.05em;
+}
+
+.van-button--primary.van-button--plain {
+  color: var(--text);
+  border-color: var(--border-strong);
+  background: transparent;
+}
+
+html.dark .van-toast {
+  background: rgba(24, 21, 17, 0.94);
+  color: var(--text);
+}
+
+.van-empty__description {
+  color: var(--text-2);
+}
+
+/* 滚动条（兜底） */
+::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 4px;
+}
