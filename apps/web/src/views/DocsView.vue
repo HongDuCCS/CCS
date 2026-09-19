@@ -90,10 +90,39 @@ interface TocItem {
 }
 const tocItems = ref<TocItem[]>([])
 const activeToc = ref(-1)
+const tocNavRef = ref<HTMLElement | null>(null)
+// 用户手动滚动目录后短暂不自动回中
+let tocUserScrollUntil = 0
+function markTocUserScroll() {
+  tocUserScrollUntil = Date.now() + 1600
+}
 const readContentRef = ref<HTMLElement | null>(null)
 let tocObserver: MutationObserver | null = null
 let tocTimer: number | null = null
 let tocJumpUntil = 0
+
+// 当前高亮项始终停在目录可视区中部（目录高度随内容自延长）
+function centerActiveToc(index: number) {
+  const nav = tocNavRef.value
+  if (!nav) return
+  if (Date.now() < tocUserScrollUntil) return
+  const max = nav.scrollHeight - nav.clientHeight
+  if (max <= 0) return
+  // 还没滚到第一个标题：目录回到顶部
+  if (index < 0) {
+    if (nav.scrollTop > 2) nav.scrollTo({ top: 0, behavior: 'smooth' })
+    return
+  }
+  const el = nav.children[index] as HTMLElement | undefined
+  if (!el) return
+  const navRect = nav.getBoundingClientRect()
+  const elRect = el.getBoundingClientRect()
+  const delta = elRect.top - navRect.top
+  const target = nav.scrollTop + delta - (nav.clientHeight - elRect.height) / 2
+  const top = Math.max(0, Math.min(target, max))
+  if (Math.abs(nav.scrollTop - top) < 2) return
+  nav.scrollTo({ top, behavior: 'smooth' })
+}
 
 function canManageNode(n: DocNode) {
   return !!auth.user && (auth.isAdmin || n.author_id === auth.user.id)
@@ -325,6 +354,9 @@ function updateActiveToc() {
   }
   activeToc.value = cur
 }
+
+// 高亮项变化时把目录滚动到该项居中
+watch(activeToc, (i) => centerActiveToc(i))
 
 function onTocScroll() {
   if (tocRaf) cancelAnimationFrame(tocRaf)
@@ -945,7 +977,13 @@ onBeforeUnmount(() => {
         <!-- 右：大纲（文件阅读模式） -->
         <aside v-if="file && !editing && tocItems.length" class="docs-toc-side">
           <p class="toc-title">本页大纲</p>
-          <nav class="toc-nav">
+          <nav
+            ref="tocNavRef"
+            class="toc-nav"
+            @wheel.passive="markTocUserScroll"
+            @touchstart.passive="markTocUserScroll"
+            @pointerdown="markTocUserScroll"
+          >
             <a
               v-for="(item, i) in tocItems"
               :key="i"
@@ -1552,8 +1590,7 @@ onBeforeUnmount(() => {
 .docs-toc-side {
   position: sticky;
   top: 66px;
-  max-height: calc(100vh - 90px);
-  overflow-y: auto;
+  min-width: 0;
 }
 
 .toc-title {
@@ -1569,6 +1606,11 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  /* 高度随标题数量自延长：内容少时自然高度，超长时才到视口上限并内部滚动 */
+  height: auto;
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 
 .toc-item {
