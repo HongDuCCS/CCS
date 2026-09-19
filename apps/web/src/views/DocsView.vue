@@ -91,37 +91,36 @@ interface TocItem {
 const tocItems = ref<TocItem[]>([])
 const activeToc = ref(-1)
 const tocNavRef = ref<HTMLElement | null>(null)
-// 用户手动滚动目录后短暂不自动回中
-let tocUserScrollUntil = 0
-function markTocUserScroll() {
-  tocUserScrollUntil = Date.now() + 1600
-}
+// 目录整体上下平移的量（负值=向上），让当前项停在屏幕竖直中部
+const tocShift = ref(0)
 const readContentRef = ref<HTMLElement | null>(null)
 let tocObserver: MutationObserver | null = null
 let tocTimer: number | null = null
 let tocJumpUntil = 0
 
-// 当前高亮项始终停在目录可视区中部（目录高度随内容自延长）
-function centerActiveToc(index: number) {
+/**
+ * 目录不限高度、条目平铺；用整体 translateY 让当前高亮项尽量落在屏幕竖直中间。
+ */
+function updateTocShift(index: number) {
   const nav = tocNavRef.value
   if (!nav) return
-  if (Date.now() < tocUserScrollUntil) return
-  const max = nav.scrollHeight - nav.clientHeight
-  if (max <= 0) return
-  // 还没滚到第一个标题：目录回到顶部
   if (index < 0) {
-    if (nav.scrollTop > 2) nav.scrollTo({ top: 0, behavior: 'smooth' })
+    tocShift.value = 0
     return
   }
   const el = nav.children[index] as HTMLElement | undefined
   if (!el) return
-  const navRect = nav.getBoundingClientRect()
-  const elRect = el.getBoundingClientRect()
-  const delta = elRect.top - navRect.top
-  const target = nav.scrollTop + delta - (nav.clientHeight - elRect.height) / 2
-  const top = Math.max(0, Math.min(target, max))
-  if (Math.abs(nav.scrollTop - top) < 2) return
-  nav.scrollTo({ top, behavior: 'smooth' })
+  const rawTop = nav.getBoundingClientRect().top - tocShift.value
+  const centerY = window.innerHeight / 2
+  const elCenter = el.offsetTop + el.offsetHeight / 2
+
+  let shift = centerY - rawTop - elCenter
+  shift = Math.min(0, shift) // 只向上推
+  const navHeight = nav.offsetHeight
+  const bottomKeep = 120
+  const minShift = bottomKeep - rawTop - navHeight
+  if (shift < minShift) shift = minShift
+  tocShift.value = Math.min(0, shift)
 }
 
 function canManageNode(n: DocNode) {
@@ -355,8 +354,8 @@ function updateActiveToc() {
   activeToc.value = cur
 }
 
-// 高亮项变化时把目录滚动到该项居中
-watch(activeToc, (i) => centerActiveToc(i))
+// 高亮项变化时把目录整体平移到该项居中
+watch(activeToc, (i) => updateTocShift(i))
 
 function onTocScroll() {
   if (tocRaf) cancelAnimationFrame(tocRaf)
@@ -977,13 +976,7 @@ onBeforeUnmount(() => {
         <!-- 右：大纲（文件阅读模式） -->
         <aside v-if="file && !editing && tocItems.length" class="docs-toc-side">
           <p class="toc-title">本页大纲</p>
-          <nav
-            ref="tocNavRef"
-            class="toc-nav"
-            @wheel.passive="markTocUserScroll"
-            @touchstart.passive="markTocUserScroll"
-            @pointerdown="markTocUserScroll"
-          >
+          <nav ref="tocNavRef" class="toc-nav" :style="{ transform: `translateY(${tocShift}px)` }">
             <a
               v-for="(item, i) in tocItems"
               :key="i"
@@ -1606,15 +1599,14 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  /* 高度随标题数量自延长：内容少时自然高度，超长时才到视口上限并内部滚动 */
-  height: auto;
-  max-height: calc(100vh - 120px);
-  overflow-y: auto;
-  scrollbar-width: thin;
+  /* 不限高度、不做内部滚动：条目平铺下去，靠整体平移跟随阅读焦点 */
+  position: relative;
+  transition: transform 0.28s ease;
 }
 
 .toc-item {
   display: block;
+  flex: none; /* 防止 flex 压缩导致条目重叠 */
   border: none;
   background: transparent;
   text-align: left;
