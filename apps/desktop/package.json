@@ -1,0 +1,15 @@
+{
+  "name": "@ccs/desktop",
+  "private": true,
+  "version": "1.0.0",
+  "description": "洪都共创空间 Windows 桌面客户端（Tauri 2 远程壳：窗口加载线上站点）",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "tauri": "tauri",
+    "icon": "pwsh -NoProfile -File scripts/make-icons.ps1"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.11.4"
+  }
+}

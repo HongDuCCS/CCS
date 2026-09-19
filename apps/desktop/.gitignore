@@ -1,0 +1,4 @@
+# Rust / Tauri 构建产物（体积很大，绝不入库）
+src-tauri/target/
+# Tauri 生成的原生工程（移动端用途，本目录不需要）
+src-tauri/gen/

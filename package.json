@@ -11,7 +11,10 @@
     "db:migrate:local": "pnpm --filter @ccs/api db:migrate:local",
     "deploy:api": "pnpm --filter @ccs/api run deploy",
     "deploy:web": "pnpm --filter @ccs/web run deploy",
-    "deploy:mobile": "pnpm --filter @ccs/mobile run deploy"
+    "deploy:mobile": "pnpm --filter @ccs/mobile run deploy",
+    "dev:desktop": "pnpm --filter @ccs/desktop dev",
+    "build:desktop": "pnpm --filter @ccs/desktop build",
+    "icon:desktop": "pnpm --filter @ccs/desktop icon"
   },
   "devDependencies": {
     "wrangler": "^4.129.0"

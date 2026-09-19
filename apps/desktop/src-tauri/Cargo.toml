@@ -1,0 +1,21 @@
+[package]
+name = "ccs-desktop"
+version = "1.0.0"
+description = "洪都共创空间 · Windows 桌面客户端"
+authors = ["HongDu Co-Create Space"]
+edition = "2021"
+rust-version = "1.77.2"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+# 用系统默认浏览器打开站外链接（页面不需要 IPC 权限）
+tauri-plugin-opener = "2"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>洪都共创空间 · CCS</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        font-family: 'Segoe UI', 'Microsoft YaHei', system-ui, sans-serif;
+        background: #f6f7fb;
+        color: #1f2937;
+      }
+      main {
+        max-width: 30rem;
+        padding: 2rem;
+        text-align: center;
+        line-height: 1.8;
+      }
+      h1 {
+        font-size: 1.25rem;
+        margin: 0 0 0.75rem;
+      }
+      p {
+        margin: 0.5rem 0;
+        color: #4b5563;
+      }
+      code {
+        font-family: 'Cascadia Mono', Consolas, monospace;
+        background: #e5e7eb;
+        padding: 0.1rem 0.35rem;
+        border-radius: 4px;
+      }
+      @media (prefers-color-scheme: dark) {
+        body {
+          background: #111827;
+          color: #f9fafb;
+        }
+        p {
+          color: #9ca3af;
+        }
+        code {
+          background: #1f2937;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>洪都共创空间 · CCS 桌面客户端</h1>
+      <p>
+        这是 Tauri 的本地占位页，仅在窗口地址被改成本地资源时才会出现。正常运行时窗口会直接加载线上站点
+        <code>https://co-create.pages.dev</code>。
+      </p>
+      <p>如果你看到这一页，说明站点地址配置有问题，请检查 <code>src-tauri/src/main.rs</code> 中的 <code>DEFAULT_APP_URL</code>。</p>
+    </main>
+  </body>
+</html>

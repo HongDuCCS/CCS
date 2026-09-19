@@ -10,6 +10,7 @@
 | 后端 | Hono + Cloudflare Workers | Cloudflare Workers（免费） |
 | 数据库 | Cloudflare D1（SQLite） | 免费 5GB |
 | 图片存储 | Cloudflare R2（头像、文章插图、封面） | 免费 10GB/月 |
+| Windows 客户端 | Tauri 2（Rust + WebView2） | 本地 exe / NSIS 安装包（远程壳，加载线上站点） |
 | 包管理 | pnpm（monorepo） | — |
 
 ## 目录结构
@@ -18,6 +19,7 @@
 CCS/
 ├── apps/
 │   ├── web/          # Vue 前端 → Cloudflare Pages
+│   ├── desktop/      # Windows 客户端（Tauri 远程壳）
 │   └── api/          # Hono Workers 后端 → Cloudflare Workers + D1
 ├── scripts/          # 工具脚本（密码哈希生成）
 └── package.json      # pnpm workspace 根
@@ -147,6 +149,24 @@ const WORKER_URL = 'https://ccs-api.你的用户名.workers.dev'
 
 访问 Pages 域名 → 注册申请 → 用 admin 登录后台审核 → 发布文章 → 首页可见。
 
+## Windows 桌面客户端（Tauri）
+
+`apps/desktop` 是一个 Tauri 2 **「远程壳」**：窗口直接加载线上桌面站点
+（`https://co-create.pages.dev`），与手机端 Capacitor 的 `server.url` 模式同一思路 ——
+Cookie 同源、`/api` 与 `/images` 由 Pages Functions 正常代理，**前端与后端无需任何改动**。
+
+```bash
+pnpm install            # 根目录，会装上 @tauri-apps/cli
+pnpm dev:desktop        # 开发运行
+pnpm build:desktop      # 打包（exe + NSIS 安装包）
+```
+
+前置要求：**Rust**（stable-msvc）+ Visual Studio「**使用 C++ 的桌面开发**」工作负载 + WebView2。
+产物：`apps/desktop/src-tauri/target/release/bundle/nsis/CCS_x.y.z_x64-setup.exe`。
+
+网页改动**不需要**重新发版：推 Pages 部署后用户退出重进即最新。
+完整说明见 `apps/desktop/README.md`。
+
 ## 常用命令
 
 ```bash
@@ -158,6 +178,8 @@ pnpm db:migrate:local    # 本地 D1 迁移
 pnpm db:migrate:remote   # 线上 D1 迁移
 pnpm deploy:api          # 部署 Worker
 pnpm deploy:web          # 部署 Pages
+pnpm dev:desktop         # Windows 客户端开发运行
+pnpm build:desktop       # 打包 Windows 客户端（exe + NSIS 安装包）
 ```
 
 ## 安全说明
