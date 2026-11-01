@@ -359,12 +359,6 @@ function fmtDate(iso: string) {
   height: 120px;
   flex-shrink: 0;
   object-fit: cover;
-  filter: grayscale(100%) contrast(1.1);
-  transition: filter 0.2s;
-}
-
-.article-item:hover .article-cover {
-  filter: grayscale(0%) contrast(1);
 }
 
 .article-cover-plain {

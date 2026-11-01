@@ -49,3 +49,16 @@ lenis = new Lenis({ lerp: 0.09, wheelMultiplier: 1, autoRaf: false })
 3. **API 当时已挂**：8088 无响应，文章接口 500，页面只剩一屏高度、只有 26px 可滚。已重启 `pnpm dev:api`，接口恢复 200。
 
 验证：rAF 挂起的环境下 Lenis 被销毁、`html.lenis` 类被移除，`window.scrollTo(0, 700)` 正常滚动；文章页恢复 9286px 高度。
+
+
+## 最终处理：移除 Lenis
+
+用户反馈「拖滚动条到后面、松手再滚一下就立刻跳回拖拽前的位置」——这是 Lenis 内部 `targetScroll` 与原生滚动位置不同步：拖动滚动条只改了浏览器滚动位置，Lenis 的 target 还停在旧值，下一次滚轮就把它拉回去。加上内嵌浏览器 rAF 经常挂起，任何依赖帧调度的平滑滚动都不稳定。
+
+最终从 `App.vue` 完全移除 Lenis 的启用：
+
+- 删除 Lenis 实例、`autoRaf`、watchdog 与 `registerLenis` 调用。
+- `utils/scroll.ts` 的 `scrollToTop` / `scrollToElement` 在没有注册实例时自动回退原生 `scrollTo` / `scrollIntoView`。
+- `lenis` 依赖与各组件的 `data-lenis-prevent` 属性暂时保留（现在不生效），方便以后换方案。
+
+验证：文章页高度 9286px，`html` 无 `lenis` 类，`window.scrollTo(0, 900)` 正常；原生滚动条拖拽不会再被拉回。

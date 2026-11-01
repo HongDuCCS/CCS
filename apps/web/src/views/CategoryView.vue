@@ -309,12 +309,6 @@ onMounted(() => {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  filter: grayscale(100%) contrast(1.1);
-  transition: filter 0.2s;
-}
-
-.lead:hover .lead-cover {
-  filter: grayscale(0%) contrast(1);
 }
 
 .lead-cover-plain {
@@ -462,12 +456,6 @@ onMounted(() => {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  filter: grayscale(100%) contrast(1.1);
-  transition: filter 0.2s;
-}
-
-.stream-card:hover .stream-cover {
-  filter: grayscale(0%) contrast(1);
 }
 
 .stream-cover-plain {

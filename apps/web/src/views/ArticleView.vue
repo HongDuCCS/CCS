@@ -1866,12 +1866,6 @@ function fmtTime(iso: string) {
 .info-cover {
   border-radius: 10px;
   overflow: hidden;
-  filter: grayscale(100%) contrast(1.1);
-  transition: filter 0.2s;
-}
-
-.info-cover:hover {
-  filter: none;
 }
 
 .info-row {

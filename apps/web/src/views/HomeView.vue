@@ -307,7 +307,7 @@ function fmtDate(iso: string | null) {
   background: #111111;
 }
 
-/* 强制铺满，绝不拉伸变形；灰度 + 渐变遮罩负责暗色 */
+/* 强制铺满，绝不拉伸变形；渐变遮罩负责暗色 */
 .hero-cover {
   position: absolute;
   inset: 0;
@@ -315,31 +315,10 @@ function fmtDate(iso: string | null) {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  filter: grayscale(100%);
-  transition: filter 0.2s;
-}
-
-/* 悬停时恢复彩色（渐变遮罩保留） */
-.hero-card:hover .hero-cover {
-  filter: none;
 }
 
 .hero-cover-plain {
   background: #111111;
-}
-
-/* 极客滤镜：缩略图默认黑白，悬停恢复彩色 */
-.secondary-cover,
-.mini-cover,
-.recent-doc-cover img {
-  filter: grayscale(100%) contrast(1.1);
-  transition: filter 0.2s;
-}
-
-.secondary-item:hover .secondary-cover,
-.mini-card:hover .mini-cover,
-.recent-doc:hover .recent-doc-cover img {
-  filter: grayscale(0%) contrast(1);
 }
 
 /* 纯黑半透明遮罩，压掉图片细节 */

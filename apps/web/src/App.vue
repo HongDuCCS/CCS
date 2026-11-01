@@ -7,10 +7,9 @@ import { useReadingStore } from '@/stores/reading'
 import { api } from '@/api'
 import SearchDialog from '@/components/SearchDialog.vue'
 import ClickSpark from '@/components/ClickSpark.vue'
-import Lenis from 'lenis'
 import Icon from '@/components/Icon.vue'
 import { CATEGORY_LABELS } from '@/types'
-import { registerLenis, scrollToTop } from '@/utils/scroll'
+import { scrollToTop } from '@/utils/scroll'
 import { generateAvatar } from '@/utils/avatar'
 
 const route = useRoute()
@@ -41,12 +40,6 @@ async function fetchUnread() {
 }
 
 let unreadTimer: ReturnType<typeof setInterval> | null = null
-
-// ── 全站滑动惯性（Lenis）──
-let lenis: Lenis | null = null
-let lenisWatchdog: number | null = null
-let lenisRafTicks = 0
-let lenisDisabled = false
 
 watch(
   () => auth.isLoggedIn,
@@ -165,35 +158,6 @@ watch(
 )
 
 onMounted(() => {
-  if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    lenis = new Lenis({ lerp: 0.09, wheelMultiplier: 1, autoRaf: true })
-    registerLenis(lenis)
-
-    // 内嵌浏览器/后台页可能挂起 rAF，Lenis 会因此卡死：
-    // 检测不到帧就直接销毁 Lenis，退回原生滚动。
-    const tick = () => {
-      lenisRafTicks++
-      requestAnimationFrame(tick)
-    }
-    requestAnimationFrame(tick)
-
-    let lastTicks = 0
-    lenisWatchdog = window.setInterval(() => {
-      if (!lenis || lenisDisabled) return
-      if (lenisRafTicks === lastTicks) {
-        lenisDisabled = true
-        lenis.destroy()
-        lenis = null
-        registerLenis(null)
-        if (lenisWatchdog) {
-          clearInterval(lenisWatchdog)
-          lenisWatchdog = null
-        }
-      }
-      lastTicks = lenisRafTicks
-    }, 700)
-  }
-
   window.addEventListener('keydown', onKeydown)
   document.addEventListener('click', onDocClick)
   window.addEventListener('scroll', onPageScroll, { passive: true })
@@ -205,13 +169,6 @@ onBeforeUnmount(() => {
   window.removeEventListener('scroll', onPageScroll)
   if (clockTimer) clearInterval(clockTimer)
   if (unreadTimer) clearInterval(unreadTimer)
-  if (lenisWatchdog) {
-    clearInterval(lenisWatchdog)
-    lenisWatchdog = null
-  }
-  lenis?.destroy()
-  lenis = null
-  registerLenis(null)
 })
 </script>
 

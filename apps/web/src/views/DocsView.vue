@@ -1369,12 +1369,6 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  filter: grayscale(100%) contrast(1.1);
-  transition: filter 0.2s;
-}
-
-.doc-card:hover .doc-card-cover img {
-  filter: grayscale(0%) contrast(1);
 }
 
 .doc-card-cover-plain {
@@ -2190,12 +2184,6 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  filter: grayscale(100%) contrast(1.1);
-  transition: filter 0.2s;
-}
-
-.docs-mast:hover .docs-mast-cover img {
-  filter: grayscale(0%) contrast(1);
 }
 
 .docs-mast-body {
