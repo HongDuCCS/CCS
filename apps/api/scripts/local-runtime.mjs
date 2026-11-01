@@ -188,15 +188,28 @@ function reportSpawnError(runner, err) {
   console.error(`\n✘ 启动失败：${err ? err.message : '未知错误'}\n`)
 }
 
-/** 同步执行一条命令，返回退出码 */
+/**
+ * 同步执行一条命令。
+ * stdout 直接透传；stderr 边打印边收集（迁移脚本要据此判断是不是"列已存在"）。
+ * 返回 { status, stderr }
+ */
 export function runSync(runner, args, options = {}) {
+  const { quietStderr = false, ...spawnOptions } = options
   const { cmd, args: fullArgs, shell } = commandFor(runner, args)
-  const result = spawnSync(cmd, fullArgs, { stdio: 'inherit', shell, ...options })
+  const result = spawnSync(cmd, fullArgs, {
+    stdio: ['inherit', 'inherit', 'pipe'],
+    shell,
+    encoding: 'utf8',
+    ...spawnOptions,
+  })
   if (result.error) {
     reportSpawnError(runner, result.error)
-    return 127
+    return { status: 127, stderr: '' }
   }
-  return result.status ?? 1
+  const stderr = result.stderr ?? ''
+  // quietStderr：调用方自己判断要不要打印（迁移脚本用它吞掉“列已存在”的噪音）
+  if (stderr && !quietStderr) process.stderr.write(stderr)
+  return { status: result.status ?? 1, stderr }
 }
 
 /** 前台启动长驻进程（dev server），转发 Ctrl+C / kill 信号 */

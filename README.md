@@ -161,7 +161,8 @@ pnpm dev:web
    - 建表 / 建索引尽量幂等：`CREATE TABLE IF NOT EXISTS`、`CREATE INDEX IF NOT EXISTS`；
    - 只能执行一次的非幂等语句（`ALTER TABLE ... ADD COLUMN`），把文件名加进
      [`apps/api/scripts/migrate.mjs`](apps/api/scripts/migrate.mjs) 的 `tolerant` 集合，
-     这样重复执行报“列已存在”时会被当成“已应用”跳过；
+     重复执行时报 `duplicate column name` 会被当成“已应用”跳过；
+     注意**只放行这一种错误**，同文件里出现语法错误、`no such table` 等其它问题仍会立即失败；
 2. `pnpm db:migrate:local` 应用到本地库；
 3. 提交 SQL 文件。队友拉取后跑同一条命令就同步；线上用 `pnpm db:migrate:remote`。
 
@@ -180,13 +181,18 @@ rm -rf apps/api/.wrangler    # Windows / Linux（wrangler 运行时）
 pnpm db:migrate:local
 ```
 
+> 预期输出：10 个迁移文件全部 `Executed N statement(s)`，最后 `全部迁移完成 ✅`，
+> **一条报错都没有（退出码 0）**。全新库上出现任何报错都说明迁移文件本身有问题，不要忽略。
+> 只有在**已有库上重复执行**时，才会看到 4 个 `已应用过（列已存在），跳过`。
+
 **常见问题**
 
 | 现象 | 原因 / 处理 |
 | --- | --- |
 | `EADDRINUSE :8088` | 上次的 dev server 没退干净：`lsof -i :8088` 找到 PID 后 `kill <PID>` |
 | 前端页面能开但接口 404 / 连不上 | 用 `http://localhost:5173` 打开；确认 `pnpm dev:api` 已在 8088 起来 |
-| 迁移报 `duplicate column name` 但显示“跳过” | 正常，非幂等 ALTER 的既有设计 |
+| 迁移显示“已应用过（列已存在），跳过” | 正常：只会在已有库上重跑时出现（4 个非幂等 ALTER），脚本已静音处理 |
+| 重建库后仍有报错 | **不正常**：全新库必须 0 报错；脚本只放行 `duplicate column name`，其它错误一律终止 |
 | 想用官方 runtime 验证 | `CCS_RUNNER=wrangler pnpm dev:api`（macOS 12 上会报 workerd 不支持，属预期）；真正验证请用 Windows/Linux 或 CI |
 | 不确定当前用的是哪个运行时 / 数据在哪 | 启动日志第一行会打印；见上方对照表 |
 
