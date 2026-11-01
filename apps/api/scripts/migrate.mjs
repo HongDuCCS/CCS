@@ -1,24 +1,35 @@
-// D1 迁移执行脚本（跨平台）
+// D1 迁移执行脚本（跨平台 / 跨运行时）
+//
 // 用法：node scripts/migrate.mjs <local|remote>
-// 0003/0004 为 ALTER TABLE（非幂等），重复执行报"duplicate column"时视为已应用并跳过
-import { spawnSync } from 'node:child_process'
+//   local  ：初始化本地数据库（默认 wrangler；workerd 跑不动的系统自动改用 lopata）
+//   remote ：初始化线上数据库（只能 wrangler，需要先 wrangler login）
+// 强制指定运行时：CCS_RUNNER=wrangler 或 CCS_RUNNER=lopata
+//
+// 0003/0004/0008/0010 为 ALTER TABLE（非幂等），重复执行报“列已存在”时视为已应用并跳过
+import { readdirSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import {
+  assertRunnerAvailable,
+  chooseRunner,
+  describeRunner,
+  runSync,
+} from './local-runtime.mjs'
 
-const mode = process.argv[2] === 'remote' ? '--remote' : '--local'
-const isWin = process.platform === 'win32'
-const wrangler = isWin ? 'wrangler.cmd' : 'wrangler'
+const mode = process.argv[2] === 'remote' ? 'remote' : 'local'
 
-const files = [
-  '0001_init.sql',
-  '0002_invite_codes.sql',
-  '0003_user_profile.sql',
-  '0004_user_contact.sql',
-  '0005_comments.sql',
-  '0006_notifications.sql',
-  '0007_images.sql',
-  '0008_comments_reply.sql',
-  '0009_docs.sql',
-  '0010_doc_meta.sql',
-]
+// lopata 只有本地模拟，线上迁移必须走 wrangler
+const runner = mode === 'remote' ? 'wrangler' : chooseRunner()
+if (mode === 'remote' && process.env.CCS_RUNNER === 'lopata') {
+  process.stdout.write('提示：线上迁移只能使用 wrangler，已忽略 CCS_RUNNER=lopata\n')
+}
+assertRunnerAvailable(runner)
+
+const migrationsDir = resolve(dirname(fileURLToPath(import.meta.url)), '../migrations')
+
+const files = readdirSync(migrationsDir)
+  .filter(f => f.endsWith('.sql'))
+  .sort()
 
 const tolerant = new Set([
   '0003_user_profile.sql',
@@ -27,14 +38,19 @@ const tolerant = new Set([
   '0010_doc_meta.sql',
 ])
 
+process.stdout.write(
+  `\n${describeRunner(runner)}\n迁移目标：${mode === 'local' ? '本地数据库' : '线上数据库'} ccs-db\n`,
+)
+
 for (const file of files) {
   process.stdout.write(`\n=== 执行 ${file} ===\n`)
-  const result = spawnSync(
-    wrangler,
-    ['d1', 'execute', 'ccs-db', mode, '--yes', '--file', `./migrations/${file}`],
-    { stdio: 'inherit', shell: true },
-  )
-  const status = result.status ?? 1
+  const sqlFile = `./migrations/${file}`
+  const args =
+    runner === 'wrangler'
+      ? ['d1', 'execute', 'ccs-db', mode === 'remote' ? '--remote' : '--local', '--yes', '--file', sqlFile]
+      : ['d1', 'execute', 'ccs-db', '--file', sqlFile]
+
+  const status = runSync(runner, args, { cwd: resolve(migrationsDir, '..') })
   if (status !== 0) {
     if (tolerant.has(file)) {
       process.stdout.write(`\n${file} 已应用过（列已存在），跳过\n`)
@@ -45,4 +61,6 @@ for (const file of files) {
   }
 }
 
-process.stdout.write('\n全部迁移完成 ✅\n')
+process.stdout.write(
+  `\n全部迁移完成 ✅（${runner === 'lopata' ? 'lopata 本地数据在 apps/api/.lopata/d1/' : 'wrangler 本地数据在 apps/api/.wrangler/state/'}）\n`,
+)

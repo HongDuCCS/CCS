@@ -4,7 +4,8 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev --port 8088",
+    "dev": "node scripts/dev.mjs",
+    "dev:wrangler": "wrangler dev --port 8088",
     "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit",
     "db:migrate:local": "node scripts/migrate.mjs local"

@@ -41,18 +41,154 @@ CCS/
 
 ## 本地开发
 
+### 新成员从零开始（新电脑 / 新克隆）
+
+```bash
+git clone git@github.com:HongDuCCS/CCS.git
+cd CCS
+pnpm install            # Node ≥ 22；Windows / Linux 不需要 Bun
+pnpm db:migrate:local   # 本地库不在 Git 里，必须自己初始化
+pnpm dev:api            # 终端 A → http://127.0.0.1:8088
+pnpm dev:web            # 终端 B → http://localhost:5173
+```
+
+前置：Node ≥ 22（见 `.nvmrc`）、pnpm ≥ 11；只有 macOS ≤ 13.4 / musl / 老 glibc 的机器才需要 Bun。
+macOS 12 上 `pnpm install` 打印 workerd 校验失败是**预期现象**（本地已自动改用 lopata），
+不影响安装，忽略即可。
+
+### 常规命令
+
 ```bash
 pnpm install
 
 # 1. 启动后端（本地 D1 数据库）
 pnpm db:migrate:local   # 初始化本地数据库（含默认管理员）
-pnpm dev:api            # http://127.0.0.1:8787
+pnpm dev:api            # http://127.0.0.1:8088
 
-# 2. 启动前端（/api 自动代理到 8787）
-pnpm dev:web            # http://127.0.0.1:5173
+# 2. 启动前端（/api 自动代理到 8088）
+pnpm dev:web            # http://localhost:5173
 ```
 
 默认管理员账号：**admin / admin123**（登录后请到「管理后台 → 账号设置」修改昵称和密码）。
+
+### 旧版 macOS（无法运行 workerd）
+
+`wrangler dev` 和 `wrangler d1 execute --local` 依赖 Cloudflare 官方运行时 **workerd**，
+而 workerd 的 macOS 构建**要求 macOS 13.5+**。在 macOS 12（Monterey）等旧系统上，
+`pnpm db:migrate:local` / `pnpm dev:api` 会直接失败：
+
+```
+Unsupported macOS version: ... minimum requirement is macOS 13.5.0+.
+```
+
+（本机 workerd 二进制甚至会在 dyld 阶段就报缺少 `__libcpp_verbose_abort` 符号，
+换 Node / Bun 版本都无法绕过，因为问题出在系统 C++ 标准库版本。）
+
+本仓库为此内置了 [**lopata**](https://github.com/contember/lopata)：它是基于 Bun 的
+`wrangler dev` 替代实现（D1 / R2 / KV 等绑定自带本地模拟，不依赖 workerd）。
+`db:migrate:local` 与 `dev:api` 会**自动检测系统版本并切换到 lopata**，输出类似：
+
+```
+运行时：lopata（Bun）· macOS 12.5.0 低于 workerd 要求的 macOS 13.5，已自动切换
+```
+
+注意事项：
+
+- 前置：需要 [Bun](https://bun.sh) 1.1+（`curl -fsSL https://bun.sh/install | bash`，或 `npm i -g bun`）
+- 本地数据位置：`apps/api/.lopata/`（已在 `.gitignore` 中；wrangler 模式则是 `apps/api/.wrangler/state/`）
+- 也可手动指定运行时：`CCS_RUNNER=lopata pnpm dev:api` / `CCS_RUNNER=wrangler pnpm dev:api`
+- **部署不受影响**：`pnpm deploy:api`、`pnpm db:migrate:remote`、`wrangler login` 走的是远程 API，
+  旧 macOS 上照常可用（本地 API 与线上 D1 结构一致，二者互不影响）
+- 若设备无法升级 macOS，也可以安装 Docker Desktop 用 **DevContainer（Linux）** 跑官方 wrangler，
+  但本项目已提供 lopata 兜底，通常不必折腾
+- 以后换机 / 升级到 macOS 13.5+ 时**无需改任何配置**，脚本会自动切回 wrangler
+
+### 跨平台（Windows / Linux / macOS 团队协作）
+
+本地开发对所有人是**同一套命令**，`db:migrate:local` 与 `dev:api` 会自动选择运行时，
+并在启动时打印用的是哪一个：
+
+| 系统 | 本地运行时 | 本地数据目录 | 需要装 Bun？ |
+| --- | --- | --- | --- |
+| Windows 10/11（x64） | wrangler（workerd） | `apps/api/.wrangler/state/v3/d1/` | 不需要 |
+| macOS **≥ 13.5**（Intel / Apple Silicon，白苹果黑苹果都一样） | wrangler（workerd） | 同上 | 不需要 |
+| macOS ≤ 13.4（Monterey 12.x、Ventura 13.0–13.4） | lopata（Bun） | `apps/api/.lopata/d1/ccs-db.sqlite` | 需要 |
+| Linux：Ubuntu ≥ 22.04 / Fedora ≥ 36 / Arch（glibc ≥ 2.35） | wrangler（workerd） | 同上 | 不需要 |
+| Linux：Ubuntu ≤ 20.04 / Alpine（musl） | lopata（Bun） | 同上 | 需要 |
+| 任意系统手动覆盖 | `CCS_RUNNER=wrangler` / `CCS_RUNNER=lopata` | 同上 | 视选择 |
+
+判定规则（只看软件版本，**与 CPU / 机型 / 是否黑苹果无关**）：
+
+- Windows → 一律 wrangler
+- macOS → `sw_vers -productVersion` ≥ **13.5** 用 wrangler，否则 lopata（注意分界线是 13.5，不是 13.0）
+- Linux → glibc ≥ 2.35 且非 musl 用 wrangler，否则 lopata
+- `db:migrate:remote`（线上迁移）强制 wrangler——lopata 只有本地模拟
+
+团队约定：
+
+- **依赖只用 pnpm**：不要 `bun install`，否则会多出 `bun.lock` 与 `pnpm-lock.yaml` 打架
+  （已把 `bun.lock` 加入 `.gitignore`）。macOS 上的 Bun 只用于“运行” lopata，不参与装包。
+- **Node ≥ 22**：wrangler 4 的硬性要求（仓库根 `engines` 与 `.nvmrc` 已标注）。
+- 本地数据库目录（`.lopata/`、`.wrangler/`）都在 `.gitignore` 中，各机器自行初始化，不提交、不共享。
+- Windows 队友零额外配置：`pnpm install` → `pnpm db:migrate:local` → `pnpm dev:api` / `pnpm dev:web`。
+- ⚠️ **本地跑通 ≠ 线上跑通**：macOS 12 上用的是 lopata（绑定覆盖约 90–95%，不是 workerd）。
+  所以 CI 必须用官方 runtime 兜底，例如：
+
+```yaml
+# .github/workflows/ci.yml（示例）
+- run: pnpm install --frozen-lockfile
+- run: pnpm typecheck
+- run: pnpm --filter @ccs/api exec wrangler deploy --dry-run
+```
+
+### 日常开发流程
+
+```bash
+# 每天开工（lockfile 没变可跳过 install）
+pnpm install
+# 终端 A：后端 + 本地 D1（8088）
+pnpm dev:api
+# 终端 B：前端（5173，/api 与 /images 自动代理到 8088）
+pnpm dev:web
+```
+
+浏览器打开 **http://localhost:5173**，用 `admin / admin123` 登录；改前后端代码都会热重载，不用重启。
+（注意用 `localhost`，本机 Vite 只监听 `::1`，`127.0.0.1:5173` 打不开。）
+
+**改数据库结构（新增迁移）**
+
+1. 在 `apps/api/migrations/` 新建 `00XX_描述.sql`，编号递增（脚本按文件名排序执行，会自动扫描该目录，无需改脚本）：
+   - 建表 / 建索引尽量幂等：`CREATE TABLE IF NOT EXISTS`、`CREATE INDEX IF NOT EXISTS`；
+   - 只能执行一次的非幂等语句（`ALTER TABLE ... ADD COLUMN`），把文件名加进
+     [`apps/api/scripts/migrate.mjs`](apps/api/scripts/migrate.mjs) 的 `tolerant` 集合，
+     这样重复执行报“列已存在”时会被当成“已应用”跳过；
+2. `pnpm db:migrate:local` 应用到本地库；
+3. 提交 SQL 文件。队友拉取后跑同一条命令就同步；线上用 `pnpm db:migrate:remote`。
+
+**提交前自检**
+
+```bash
+pnpm typecheck   # 三端类型检查
+pnpm build       # 前端生产构建（vue-tsc + vite build）
+```
+
+**重建本地数据库（清空测试数据）**
+
+```bash
+rm -rf apps/api/.lopata      # macOS（lopata 运行时）
+rm -rf apps/api/.wrangler    # Windows / Linux（wrangler 运行时）
+pnpm db:migrate:local
+```
+
+**常见问题**
+
+| 现象 | 原因 / 处理 |
+| --- | --- |
+| `EADDRINUSE :8088` | 上次的 dev server 没退干净：`lsof -i :8088` 找到 PID 后 `kill <PID>` |
+| 前端页面能开但接口 404 / 连不上 | 用 `http://localhost:5173` 打开；确认 `pnpm dev:api` 已在 8088 起来 |
+| 迁移报 `duplicate column name` 但显示“跳过” | 正常，非幂等 ALTER 的既有设计 |
+| 想用官方 runtime 验证 | `CCS_RUNNER=wrangler pnpm dev:api`（macOS 12 上会报 workerd 不支持，属预期）；真正验证请用 Windows/Linux 或 CI |
+| 不确定当前用的是哪个运行时 / 数据在哪 | 启动日志第一行会打印；见上方对照表 |
 
 ## 部署到 Cloudflare
 

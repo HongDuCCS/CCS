@@ -5,5 +5,7 @@ allowBuilds:
   sharp: true
   vue-demi: true
   workerd: true
-# 本机 pnpm store（pnpm 11 读取此键；如在他机开发可删除此行使用默认全局 store）
-storeDir: C:\Users\Qiuxi\AppData\Local\pnpm\store
+# 注意：不要在这里写死 storeDir。
+# Windows 路径（如 C:\Users\...\pnpm\store）在 macOS/Linux 上会被当成相对路径，
+# 把依赖仓库解到项目里的 "C:\Users\..." 目录，导致 pnpm install 异常。
+# 需要自定义 store 时请用全局配置（pnpm config set store-dir ...）或环境变量 PNPM_STORE_DIR。

@@ -17,6 +17,10 @@
     "icon:desktop": "pnpm --filter @ccs/desktop icon"
   },
   "devDependencies": {
+    "lopata": "^0.31.0",
     "wrangler": "^4.129.0"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }
