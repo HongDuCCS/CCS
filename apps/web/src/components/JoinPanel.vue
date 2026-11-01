@@ -499,4 +499,211 @@ async function submitApply() {
   text-align: center;
   margin: 18px 0 8px;
 }
+
+/* ── 首页风格统一覆盖 ── */
+.choose-grid {
+  max-width: 100%;
+  gap: 32px;
+}
+
+.choose-card {
+  border: none;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  padding: 18px 0 0;
+}
+
+.choose-card:hover {
+  border-color: var(--border);
+  transform: none;
+  box-shadow: none;
+}
+
+.choose-card:hover .choose-title {
+  color: var(--accent);
+}
+
+.choose-icon {
+  display: inline-flex;
+  color: var(--accent);
+}
+
+.choose-title {
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.choose-desc {
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: var(--text-2);
+}
+
+.choose-link {
+  margin-top: 10px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--accent);
+}
+
+.flow-card {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.back {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: var(--text-3);
+  margin-bottom: 20px;
+}
+
+.back:hover {
+  color: var(--accent);
+}
+
+.flow-title {
+  font-size: 28px;
+  font-weight: 900;
+  letter-spacing: -0.01em;
+  margin-bottom: 8px;
+  color: var(--text);
+}
+
+.flow-card .muted {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  line-height: 1.7;
+  color: var(--text-3);
+}
+
+.flow-card .form-item label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+}
+
+.btn-primary {
+  border-radius: 0;
+  background: transparent;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--btn-text);
+}
+
+.preset-box {
+  background: transparent;
+  border: none;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  padding: 16px 0;
+}
+
+.preset-row {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.preset-label {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  color: var(--text-3);
+}
+
+.rules {
+  max-width: 100%;
+  margin: 56px auto 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+
+.rule {
+  background: transparent;
+  border: none;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  padding: 18px 0 0;
+  margin: 0;
+}
+
+.rule h3 {
+  font-size: 15px;
+  font-weight: 800;
+  margin-bottom: 10px;
+}
+
+.rule:not(.warn) h3 {
+  color: var(--accent);
+}
+
+.rule.warn {
+  background: transparent;
+  border-color: var(--border);
+}
+
+.rule.warn h3 {
+  color: var(--danger);
+}
+
+.rule ul {
+  list-style: none;
+  padding-left: 0;
+  font-size: 13.5px;
+  line-height: 1.8;
+  color: var(--text-2);
+}
+
+.rule li {
+  position: relative;
+  padding-left: 18px;
+}
+
+.rule li::before {
+  content: '+';
+  position: absolute;
+  left: 0;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.rule.warn li::before {
+  content: '-';
+  color: var(--danger);
+}
+
+.slogan {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--text-2);
+  text-align: center;
+  margin: 24px 0 0;
+}
+
 </style>

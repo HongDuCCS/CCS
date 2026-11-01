@@ -10,8 +10,11 @@ import { api } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 import Icon from '@/components/Icon.vue'
 import DocTreeNode, { type DocNode, type DocTreeApi } from '@/components/DocTreeNode.vue'
+import GradualBlur from '@/components/GradualBlur.vue'
+import { generateAvatar } from '@/utils/avatar'
 import MarkdownViewer from '@/components/MarkdownViewer.vue'
 import MarkdownEditor from '@/components/MarkdownEditor.vue'
+import { scrollToElement } from '@/utils/scroll'
 
 export interface DocListItem extends DocNode {
   cover: string
@@ -369,7 +372,7 @@ let tocRaf = 0
 function jumpToHeading(item: TocItem) {
   tocJumpUntil = Date.now() + 700
   activeToc.value = tocItems.value.indexOf(item)
-  item.el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  scrollToElement(item.el)
 }
 
 function initTocObserver() {
@@ -784,12 +787,15 @@ onBeforeUnmount(() => {
     <!-- ── 文档首页：顶层文档卡片流 ── -->
     <div v-if="currentId == null" class="docs-home">
       <div class="docs-home-head">
-        <h1 class="docs-home-title">📚 文档中心</h1>
+        <div class="docs-home-heading">
+          <span class="docs-kicker">ARCHIVE / DOCS</span>
+          <h1 class="docs-home-title"><span class="prompt">></span> 文档中心</h1>
+        </div>
         <div v-if="canCreate" class="docs-home-actions">
-          <button class="btn btn-sm" @click="openCreate('doc', null)"><Icon name="plus" :size="13" /> 新建文档</button>
+          <button class="docs-text-btn" @click="openCreate('doc', null)">+ 新建文档</button>
         </div>
       </div>
-      <p class="muted docs-home-sub">每篇文档都是独立的：可以给它命名、设置封面与概括，把文件、文件夹整理在文档内部</p>
+      <p class="docs-home-sub">每篇文档都是独立的：可以给它命名、设置封面与概括，把文件、文件夹整理在文档内部</p>
 
       <!-- 视图切换 -->
       <div class="docs-tabs">
@@ -803,7 +809,7 @@ onBeforeUnmount(() => {
 
       <!-- 卡片流 -->
       <div v-if="feedLoading && !feedItems.length" class="loading"><span class="spinner"></span></div>
-      <div v-else-if="!feedItems.length" class="card empty docs-home-empty">
+      <div v-else-if="!feedItems.length" class="empty docs-home-empty">
         还没有文档，点击上方「新建文档」创建第一篇吧
       </div>
       <div v-else class="doc-grid">
@@ -819,8 +825,13 @@ onBeforeUnmount(() => {
             <p v-if="d.summary" class="doc-card-summary">{{ d.summary }}</p>
             <div class="doc-card-meta">
               <span class="doc-card-author">
-                <img v-if="d.author_avatar" :src="d.author_avatar" class="doc-card-avatar" alt="" loading="lazy" decoding="async" />
-                <span v-else class="doc-card-avatar doc-card-avatar-fallback">{{ d.author_name.slice(0, 1) }}</span>
+                <img
+                  :src="d.author_avatar || generateAvatar(d.author_username)"
+                  class="doc-card-avatar"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
                 {{ d.author_name }}
               </span>
               <span class="muted">{{ fmtTime(d.updated_at) }}</span>
@@ -833,7 +844,7 @@ onBeforeUnmount(() => {
     <!-- ── 文档工作台：某篇顶层文档 ── -->
     <div v-else-if="doc" class="docs-ws">
       <!-- 文档头 -->
-      <div class="card docs-mast">
+      <div class="docs-mast">
         <router-link class="docs-back" to="/docs"><Icon name="arrowLeft" :size="14" /> 文档中心</router-link>
         <div class="docs-mast-row">
           <div v-if="doc.cover" class="docs-mast-cover">
@@ -845,14 +856,12 @@ onBeforeUnmount(() => {
             <div class="docs-author-bar">
               <router-link :to="`/user/${doc.author_username}`" class="docs-author-link">
                 <img
-                  v-if="doc.author_avatar"
-                  :src="doc.author_avatar"
+                  :src="doc.author_avatar || generateAvatar(doc.author_username)"
                   class="docs-bar-avatar"
                   alt=""
                   loading="lazy"
                   decoding="async"
                 />
-                <span v-else class="docs-bar-avatar docs-bar-avatar-fallback">{{ doc.author_name.slice(0, 1) }}</span>
                 <span class="docs-bar-info">
                   <span class="docs-bar-name">
                     {{ doc.author_name }}
@@ -880,9 +889,9 @@ onBeforeUnmount(() => {
 
       <div class="docs-layout" :class="{ 'has-toc': file && !editing && tocItems.length }">
         <!-- 左：本篇文档内部的文件树 -->
-        <aside class="docs-side">
+        <aside class="docs-side" data-lenis-prevent>
           <div class="docs-side-head">
-            <span class="docs-side-title">📄 本篇内容</span>
+            <span class="docs-side-title">本篇内容</span>
             <div v-if="canManageDoc" class="docs-create-actions">
               <button class="docs-icon-btn" type="button" title="新建文件（内容页）" @click="openCreate('file', doc.id)">
                 <Icon name="plus" :size="13" /> 文件
@@ -936,14 +945,12 @@ onBeforeUnmount(() => {
             <div class="docs-author-bar">
               <router-link :to="`/user/${file.author_username}`" class="docs-author-link">
                 <img
-                  v-if="file.author_avatar"
-                  :src="file.author_avatar"
+                  :src="file.author_avatar || generateAvatar(file.author_username)"
                   class="docs-bar-avatar"
                   alt=""
                   loading="lazy"
                   decoding="async"
                 />
-                <span v-else class="docs-bar-avatar docs-bar-avatar-fallback">{{ file.author_name.slice(0, 1) }}</span>
                 <span class="docs-bar-info">
                   <span class="docs-bar-name">
                     {{ file.author_name }}
@@ -997,7 +1004,7 @@ onBeforeUnmount(() => {
     <!-- 评论弹窗（针对当前文件） -->
     <teleport to="body">
       <transition name="modal">
-        <div v-if="commentsModal" class="cm-mask" @click.self="commentsModal = false">
+        <div v-if="commentsModal" class="cm-mask" data-lenis-prevent @click.self="commentsModal = false">
           <div class="cm-modal">
             <div class="cm-head">
               <h3>
@@ -1018,8 +1025,13 @@ onBeforeUnmount(() => {
               <ul v-else class="doc-comment-list">
                 <li v-for="c in topDocComments" :key="c.id" class="doc-comment">
                   <router-link :to="`/user/${c.username}`" class="doc-comment-avatar-link">
-                    <img v-if="c.avatar" :src="c.avatar" class="doc-comment-avatar" alt="" loading="lazy" decoding="async" />
-                    <span v-else class="doc-comment-avatar doc-comment-avatar-fallback">{{ c.nickname.slice(0, 1) }}</span>
+                    <img
+                      :src="c.avatar || generateAvatar(c.username)"
+                      class="doc-comment-avatar"
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                    />
                   </router-link>
                   <div class="doc-comment-body">
                     <div class="doc-comment-head">
@@ -1038,8 +1050,13 @@ onBeforeUnmount(() => {
                     <ul v-if="repliesOf(c.id).length" class="doc-reply-list">
                       <li v-for="r in repliesOf(c.id)" :key="r.id" class="doc-comment">
                         <router-link :to="`/user/${r.username}`" class="doc-comment-avatar-link">
-                          <img v-if="r.avatar" :src="r.avatar" class="doc-comment-avatar doc-comment-avatar-sm" alt="" loading="lazy" decoding="async" />
-                          <span v-else class="doc-comment-avatar doc-comment-avatar-sm doc-comment-avatar-fallback">{{ r.nickname.slice(0, 1) }}</span>
+                          <img
+                            :src="r.avatar || generateAvatar(r.username)"
+                            class="doc-comment-avatar doc-comment-avatar-sm"
+                            alt=""
+                            loading="lazy"
+                            decoding="async"
+                          />
                         </router-link>
                         <div class="doc-comment-body">
                           <div class="doc-comment-head">
@@ -1101,7 +1118,7 @@ onBeforeUnmount(() => {
     <!-- 新建弹窗 -->
     <teleport to="body">
       <transition name="modal">
-        <div v-if="createOpen" class="create-mask" @click.self="createOpen = false">
+        <div v-if="createOpen" class="create-mask" data-lenis-prevent @click.self="createOpen = false">
           <div class="create-modal">
             <h3>
               {{ createType === 'doc' ? '新建文档' : createType === 'folder' ? '新建文件夹' : '新建文件' }}
@@ -1155,7 +1172,7 @@ onBeforeUnmount(() => {
     <!-- 文档设置弹窗 -->
     <teleport to="body">
       <transition name="modal">
-        <div v-if="settingOpen" class="create-mask" @click.self="settingOpen = false">
+        <div v-if="settingOpen" class="create-mask" data-lenis-prevent @click.self="settingOpen = false">
           <div class="create-modal">
             <h3>文档设置</h3>
             <p class="muted" style="font-size: 13px; margin: 4px 0 12px">名称、封面与概括会展示在文档卡片上</p>
@@ -1189,58 +1206,118 @@ onBeforeUnmount(() => {
         </div>
       </transition>
     </teleport>
+
+    <!-- 文档列表页底部渐隐（工作台不覆盖阅读/编辑区） -->
+    <GradualBlur
+      v-if="currentId == null"
+      target="page"
+      position="bottom"
+      height="48px"
+      :strength="2"
+      :div-count="6"
+      :z-index="40"
+      curve="bezier"
+      :exponential="true"
+    />
   </div>
 </template>
 
 <style scoped>
 .docs-wide {
-  max-width: 1500px;
+  max-width: 1120px;
 }
 
-/* ── 首页：卡片流 ── */
+/* ── 首页 ── */
 .docs-home-head {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin: 8px 0 4px;
+  gap: 20px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+  margin: 8px 0 0;
+}
+
+.docs-home-heading {
+  min-width: 0;
+}
+
+.docs-kicker {
+  display: block;
+  margin-bottom: 8px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.18em;
+  color: var(--text-3);
 }
 
 .docs-home-title {
-  font-size: 24px;
-  font-weight: 800;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 44px;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.docs-home-title .prompt {
+  font-family: var(--font-mono);
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--accent);
 }
 
 .docs-home-actions {
-  display: flex;
-  gap: 8px;
+  flex-shrink: 0;
+}
+
+.docs-text-btn {
+  border: none;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--accent);
+}
+
+.docs-text-btn:hover {
+  text-decoration: underline;
 }
 
 .docs-home-sub {
-  font-size: 13px;
-  margin-bottom: 16px;
+  max-width: 78ch;
+  margin: 16px 0 28px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  line-height: 1.7;
+  color: var(--text-3);
 }
 
 .docs-tabs {
   display: flex;
-  gap: 6px;
+  gap: 24px;
   border-bottom: 1px solid var(--border);
-  margin-bottom: 18px;
+  margin-bottom: 24px;
 }
 
 .docs-tab {
   border: none;
   background: none;
-  padding: 8px 16px;
-  font-family: inherit;
-  font-size: 14px;
+  padding: 0 0 12px;
+  font-family: var(--font-mono);
+  font-size: 12px;
   font-weight: 600;
+  letter-spacing: 0.08em;
   color: var(--text-3);
   cursor: pointer;
-  border-bottom: 2px solid transparent;
+  border-bottom: 1px solid transparent;
   margin-bottom: -1px;
-  transition: color 0.15s, border-color 0.15s;
 }
 
 .docs-tab:hover {
@@ -1248,43 +1325,56 @@ onBeforeUnmount(() => {
 }
 
 .docs-tab.active {
-  color: var(--brand);
-  border-bottom-color: var(--brand);
+  color: var(--accent);
+  font-weight: 700;
+  border-bottom-color: var(--accent);
 }
 
 .doc-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 18px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 40px 24px;
 }
 
 .doc-card {
-  overflow: hidden;
-  cursor: pointer;
   display: flex;
   flex-direction: column;
-  padding: 0;
-  transition: transform 0.15s, box-shadow 0.15s, border-color 0.15s;
+  min-width: 0;
+  padding: 16px 0 0;
+  border: none;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
   color: var(--text);
+  cursor: pointer;
 }
 
 .doc-card:hover {
-  transform: translateY(-3px);
-  border-color: var(--brand);
   text-decoration: none;
-  box-shadow: var(--shadow), 0 10px 24px rgba(37, 99, 235, 0.12);
+}
+
+.doc-card:hover .doc-card-title {
+  color: var(--accent);
 }
 
 .doc-card-cover {
-  aspect-ratio: 16 / 8;
+  aspect-ratio: 4 / 3;
   overflow: hidden;
   background: var(--bg-soft);
 }
 
 .doc-card-cover img {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
+  filter: grayscale(100%) contrast(1.1);
+  transition: filter 0.2s;
+}
+
+.doc-card:hover .doc-card-cover img {
+  filter: grayscale(0%) contrast(1);
 }
 
 .doc-card-cover-plain {
@@ -1292,11 +1382,11 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   color: var(--text-3);
-  background: linear-gradient(135deg, var(--navy-light), var(--brand-light));
+  background: var(--bg-soft);
 }
 
 .doc-card-body {
-  padding: 14px 16px 16px;
+  padding: 12px 0 0;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -1304,9 +1394,10 @@ onBeforeUnmount(() => {
 }
 
 .doc-card-title {
-  font-size: 15.5px;
-  font-weight: 700;
-  line-height: 1.45;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.4;
+  color: var(--text);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -1314,7 +1405,7 @@ onBeforeUnmount(() => {
 }
 
 .doc-card-summary {
-  font-size: 13px;
+  font-size: 13.5px;
   color: var(--text-2);
   line-height: 1.6;
   display: -webkit-box;
@@ -1329,35 +1420,41 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 12.5px;
-  margin-top: 6px;
+  margin-top: auto;
+  padding-top: 12px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-3);
 }
 
 .doc-card-author {
   display: flex;
   align-items: center;
   gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  text-transform: uppercase;
   color: var(--text-2);
   min-width: 0;
 }
 
 .doc-card-avatar {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
+  width: 16px;
+  height: 16px;
+  border-radius: 0;
   object-fit: cover;
   flex-shrink: 0;
-  border: 1px solid var(--border);
 }
 
 .doc-card-avatar-fallback {
-  background: var(--brand);
-  color: var(--btn-text);
-  font-weight: 700;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 11px;
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 9px;
 }
 
 .docs-home-empty {
@@ -1368,13 +1465,13 @@ onBeforeUnmount(() => {
 /* ── 阅读/编辑布局 ── */
 .docs-layout {
   display: grid;
-  grid-template-columns: 290px minmax(0, 1fr);
-  gap: 20px;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 32px;
   align-items: start;
 }
 
 .docs-layout.has-toc {
-  grid-template-columns: 260px minmax(0, 1fr) 200px;
+  grid-template-columns: 240px minmax(0, 1fr) 180px;
 }
 
 /* 左侧文件树 */
@@ -1383,51 +1480,64 @@ onBeforeUnmount(() => {
   top: 66px;
   max-height: calc(100vh - 90px);
   overflow-y: auto;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
-  padding: 12px 8px 16px;
+  background: transparent;
+  border: none;
+  border-right: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: none;
+  padding: 0 20px 0 0;
 }
 
 .docs-side-head {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
   gap: 8px;
-  padding: 4px 8px 10px;
+  padding: 0 0 12px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 8px;
 }
 
 .docs-side-title {
-  font-size: 15px;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 16px;
   font-weight: 800;
+  color: var(--text);
+}
+
+.docs-side-title::before {
+  content: '>';
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--accent);
 }
 
 .docs-create-actions {
   display: flex;
-  gap: 6px;
+  gap: 12px;
 }
 
 .docs-icon-btn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  border: 1px solid var(--border);
-  background: var(--bg-soft);
-  color: var(--text-2);
-  border-radius: 7px;
-  padding: 4px 9px;
-  font-size: 12px;
-  font-weight: 600;
-  font-family: inherit;
+  border: none;
+  background: none;
+  color: var(--text-3);
+  border-radius: 0;
+  padding: 0;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
   cursor: pointer;
-  transition: all 0.15s;
 }
 
 .docs-icon-btn:hover {
-  border-color: var(--brand);
-  color: var(--brand);
-  background: var(--brand-light);
+  color: var(--accent);
+  background: none;
 }
 
 .docs-empty {
@@ -1440,17 +1550,17 @@ onBeforeUnmount(() => {
 .docs-tree {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 0;
 }
 
 /* 右侧内容 */
 .docs-main {
   min-width: 0;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
-  padding: 28px 34px;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 0;
 }
 
 .docs-cover {
@@ -1467,9 +1577,10 @@ onBeforeUnmount(() => {
 }
 
 .docs-title {
-  font-size: 26px;
-  font-weight: 800;
-  line-height: 1.4;
+  font-size: 34px;
+  font-weight: 900;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
   word-break: break-word;
   margin-bottom: 10px;
 }
@@ -1482,7 +1593,7 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   padding: 12px 0;
   border-bottom: 1px solid var(--border);
-  margin-bottom: 14px;
+  margin-bottom: 20px;
 }
 
 .docs-author-link {
@@ -1503,20 +1614,20 @@ onBeforeUnmount(() => {
 }
 
 .docs-bar-avatar {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
+  width: 36px;
+  height: 36px;
+  border-radius: 0;
   object-fit: cover;
-  border: 2px solid var(--card);
-  box-shadow: 0 0 0 1px var(--border);
+  border: none;
+  box-shadow: none;
   flex-shrink: 0;
 }
 
 .docs-bar-avatar-fallback {
-  background: var(--brand);
-  color: var(--btn-text);
-  font-weight: 700;
-  font-size: 18px;
+  background: var(--text);
+  color: var(--bg);
+  font-weight: 900;
+  font-size: 14px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1533,29 +1644,52 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 700;
 }
 
+.docs-bar-name .badge {
+  background: none;
+  padding: 0;
+  border-radius: 0;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+}
+
+.docs-bar-name .badge::before {
+  content: '[';
+}
+
+.docs-bar-name .badge::after {
+  content: ']';
+}
+
 .docs-bar-username {
-  font-size: 12px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
   color: var(--text-3);
 }
 
 .docs-bar-signature {
   flex: 1;
   min-width: 140px;
-  font-size: 13px;
-  color: var(--text-2);
-  background: var(--bg-soft);
-  border-radius: 8px;
-  padding: 6px 12px;
+  font-size: 12.5px;
+  color: var(--text-3);
+  background: none;
+  border-radius: 0;
+  padding: 0;
   line-height: 1.6;
   word-break: break-word;
 }
 
 .docs-bar-time {
-  font-size: 12px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
 }
 
 .docs-bar-actions {
@@ -1576,6 +1710,7 @@ onBeforeUnmount(() => {
 }
 
 .docs-content {
+  max-width: 78ch;
   word-break: break-word;
 }
 
@@ -1584,15 +1719,18 @@ onBeforeUnmount(() => {
   position: sticky;
   top: 66px;
   min-width: 0;
+  padding-left: 20px;
+  border-left: 1px solid var(--border);
 }
 
 .toc-title {
-  font-size: 11.5px;
-  font-weight: 600;
-  letter-spacing: 0.8px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
   text-transform: uppercase;
   color: var(--text-3);
-  margin: 2px 10px 8px;
+  margin: 0 0 12px;
 }
 
 .toc-nav {
@@ -1610,32 +1748,32 @@ onBeforeUnmount(() => {
   border: none;
   background: transparent;
   text-align: left;
-  font-family: inherit;
-  font-size: 12.5px;
-  line-height: 1.45;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
   color: var(--text-2);
-  padding: 3px 8px 3px 10px;
-  border-radius: 5px;
+  padding: 4px 8px;
+  border-radius: 0;
   cursor: pointer;
   text-decoration: none;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   box-shadow: inset 2px 0 0 0 transparent;
-  transition: color 0.15s, box-shadow 0.15s, background-color 0.15s;
+  transition: color 0.15s, box-shadow 0.15s;
 }
 
 .toc-item:hover {
-  background: var(--bg-soft);
+  background: transparent;
   color: var(--text);
   box-shadow: inset 2px 0 0 0 var(--text-3);
 }
 
 .toc-item.active {
-  color: var(--brand);
-  background: var(--brand-light);
-  font-weight: 600;
-  box-shadow: inset 2px 0 0 0 var(--brand);
+  color: var(--accent);
+  background: transparent;
+  font-weight: 700;
+  box-shadow: inset 2px 0 0 0 var(--accent);
 }
 
 /* 编辑元信息 */
@@ -2006,47 +2144,58 @@ onBeforeUnmount(() => {
 .docs-ws {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 0;
 }
 
 .docs-back {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 12.5px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
   color: var(--text-3);
-  margin-bottom: 10px;
+  margin-bottom: 16px;
 }
 
 .docs-back:hover {
-  color: var(--brand);
+  color: var(--accent);
   text-decoration: none;
 }
 
 .docs-mast {
-  padding: 18px 22px 14px;
+  padding: 0 0 28px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 32px;
 }
 
 .docs-mast-row {
   display: flex;
-  gap: 20px;
+  gap: 28px;
   align-items: flex-start;
 }
 
 .docs-mast-cover {
   flex-shrink: 0;
-  width: 200px;
-  height: 118px;
-  border-radius: 10px;
+  width: 160px;
+  height: 160px;
+  border-radius: 0;
   overflow: hidden;
   background: var(--bg-soft);
-  border: 1px solid var(--border);
+  border: none;
 }
 
 .docs-mast-cover img {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
+  filter: grayscale(100%) contrast(1.1);
+  transition: filter 0.2s;
+}
+
+.docs-mast:hover .docs-mast-cover img {
+  filter: grayscale(0%) contrast(1);
 }
 
 .docs-mast-body {
@@ -2055,20 +2204,24 @@ onBeforeUnmount(() => {
 }
 
 .docs-mast-title {
-  font-size: 26px;
-  margin-bottom: 4px;
+  font-size: 40px;
+  font-weight: 900;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  margin-bottom: 10px;
 }
 
 .docs-mast-summary {
+  max-width: 70ch;
   color: var(--text-2);
   font-size: 14px;
   line-height: 1.7;
-  margin: 2px 0 10px;
+  margin: 0 0 14px;
 }
 
 .docs-mast-actions {
   display: inline-flex;
-  gap: 8px;
+  gap: 12px;
   margin-left: auto;
 }
 
@@ -2090,10 +2243,11 @@ onBeforeUnmount(() => {
 }
 
 .docs-file-title {
-  font-size: 23px;
-  font-weight: 800;
-  line-height: 1.5;
-  margin: 2px 0 10px;
+  font-size: 34px;
+  font-weight: 900;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  margin: 0 0 14px;
   word-break: break-word;
 }
 

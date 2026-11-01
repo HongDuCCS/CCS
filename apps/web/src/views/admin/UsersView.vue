@@ -236,7 +236,7 @@ onMounted(load)
 
     <!-- 账号编辑弹窗 -->
     <teleport to="body">
-      <div v-if="modalOpen && editing" class="modal-mask" @click.self="closeModal">
+      <div v-if="modalOpen && editing" class="modal-mask" data-lenis-prevent @click.self="closeModal">
         <div class="modal">
           <div class="modal-head">
             <h3>账号管理 · {{ editing.nickname }}</h3>
@@ -491,4 +491,17 @@ onMounted(load)
   color: var(--brand);
   text-decoration: none;
 }
+
+/* ── 统一工具页风格 ── */
+.modal {
+  border-radius: 0;
+  box-shadow: none;
+  border: 1px solid var(--border);
+}
+
+.avatar-preview {
+  border-radius: 0;
+  border: none;
+}
+
 </style>

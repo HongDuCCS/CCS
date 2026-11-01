@@ -7,7 +7,8 @@ import { CATEGORY_LABELS } from '@/types'
 import { useAuthStore } from '@/stores/auth'
 import type { ContactItem } from '@/utils/contact'
 import { formatContact, parseContacts } from '@/utils/contact'
-import Icon from '@/components/Icon.vue'
+import GradualBlur from '@/components/GradualBlur.vue'
+import { generateAvatar } from '@/utils/avatar'
 
 const route = useRoute()
 const router = useRouter()
@@ -51,8 +52,6 @@ async function loadProfile(username: string) {
   }
 }
 
-// 修复：在个人资料页用搜索框跳转到其他用户时，路由参数变化但组件复用不触发 onMounted，
-// 这里监听用户名变化重新加载
 watch(
   () => route.params.username,
   (username) => {
@@ -71,60 +70,63 @@ function fmtDate(iso: string) {
 </script>
 
 <template>
-  <div class="container">
+  <div class="container profile-page">
     <div v-if="loading" class="loading"><span class="spinner"></span></div>
     <div v-else-if="error" class="alert alert-error">{{ error }}</div>
 
-    <div v-else-if="profile" class="profile-wrap">
-      <!-- 顶部：用户信息横条 -->
-      <div class="card profile-bar">
-        <img v-if="profile.avatar" :src="profile.avatar" class="profile-avatar" alt="" loading="lazy" decoding="async" />
-        <span v-else class="profile-avatar avatar-fallback">{{ profile.nickname.slice(0, 1) }}</span>
+    <template v-else-if="profile">
+      <!-- 用户信息 -->
+      <header class="profile-head">
+        <img
+          :src="profile.avatar || generateAvatar(profile.username)"
+          class="profile-avatar"
+          alt=""
+          loading="lazy"
+          decoding="async"
+        />
 
         <div class="profile-info">
+          <div class="profile-kicker">MEMBER / CCS</div>
           <div class="profile-nick-row">
             <h1 class="profile-nick">{{ profile.nickname }}</h1>
-            <span class="badge" :class="profile.role === 'admin' ? 'badge-blue' : 'badge-gray'">
-              {{ profile.role === 'admin' ? '管理员' : '成员' }}
-            </span>
-            <span class="mono muted">@{{ profile.username }}</span>
+            <span class="profile-role">[{{ profile.role === 'admin' ? '管理员' : '成员' }}]</span>
           </div>
-          <p v-if="profile.signature" class="profile-signature">{{ profile.signature }}</p>
-          <p class="muted" style="font-size: 12.5px">加入于 {{ fmtDate(profile.created_at) }}</p>
+          <div class="profile-handle">@{{ profile.username }}</div>
+          <div class="profile-meta">JOINED / {{ fmtDate(profile.created_at) }}</div>
         </div>
 
-        <router-link v-if="isSelf" to="/settings" class="btn btn-sm settings-btn">
-          <Icon name="settings" :size="15" />
-          账号设置
-        </router-link>
-      </div>
+        <router-link v-if="isSelf" to="/settings" class="text-link">账号设置 -></router-link>
+      </header>
 
-      <!-- 下方：1/4 联系方式 + 3/4 文章 -->
-      <div class="below-grid">
-        <!-- 左 1/4：联系方式 -->
-        <aside class="card contact-card">
-          <h2 class="sec-title">联系方式</h2>
-          <div v-if="!contacts.length" class="muted contact-empty">
-            暂未填写联系方式
-          </div>
+      <div class="profile-grid">
+        <!-- 联系方式 -->
+        <aside class="contact-col">
+          <p class="contact-signature">
+            {{ profile.signature?.trim() || '落叶满空山，何处寻行迹？' }}
+          </p>
+          <h2 class="col-title">联系方式</h2>
+          <div v-if="!contacts.length" class="muted-note">暂未填写联系方式</div>
           <ul v-else class="contact-list">
             <li v-for="(c, i) in contacts" :key="i" class="contact-item">
-              <span class="contact-dot"></span>
-              {{ formatContact(c) }}
+              <span class="contact-mark">//</span>
+              <span>{{ formatContact(c) }}</span>
             </li>
           </ul>
         </aside>
 
-        <!-- 右 3/4：文章 -->
-        <div class="card articles-card">
-          <div class="articles-head">
-            <h2 class="sec-title">TA 的文章（{{ articles.length }}）</h2>
-            <router-link v-if="isSelf" to="/articles" class="manage-btn">
-              <Icon name="fileText" :size="14" />
-              文章管理
-            </router-link>
+        <!-- 文章 -->
+        <section class="articles-col">
+          <div class="col-head">
+            <h2 class="col-title">
+              TA 的文章
+              <span class="count">{{ articles.length }}</span>
+            </h2>
+            <router-link v-if="isSelf" to="/articles" class="text-link">文章管理 -></router-link>
           </div>
-          <div v-if="!articles.length" class="empty" style="padding: 36px 0">还没有发布过文章</div>
+
+          <div v-if="!articles.length" class="empty" style="padding: 48px 0">
+            还没有发布过文章
+          </div>
           <ul v-else class="article-list">
             <li
               v-for="a in articles"
@@ -132,171 +134,208 @@ function fmtDate(iso: string) {
               class="article-item"
               @click="router.push(`/article/${a.id}`)"
             >
+              <img
+                v-if="a.cover"
+                :src="a.cover"
+                class="article-cover"
+                alt=""
+                loading="lazy"
+                decoding="async"
+              />
+              <div v-else class="article-cover article-cover-plain">NO IMAGE</div>
+
               <div class="article-text">
+                <span class="article-cat">{{ CATEGORY_LABELS[a.category] ?? a.category }}</span>
                 <div class="article-title">{{ a.title }}</div>
                 <p v-if="a.summary" class="article-summary">{{ a.summary }}</p>
-                <div class="article-meta">
-                  <span class="badge badge-blue">{{ CATEGORY_LABELS[a.category] ?? a.category }}</span>
-                  <span class="muted">{{ fmtDate(a.published_at) }}</span>
-                </div>
+                <div class="article-meta">{{ fmtDate(a.published_at) }}</div>
               </div>
-              <img v-if="a.cover" :src="a.cover" class="article-cover" alt="封面" loading="lazy" decoding="async" />
             </li>
           </ul>
-        </div>
+        </section>
       </div>
-    </div>
+    </template>
+
+    <!-- 页面底部渐隐模糊 -->
+    <GradualBlur
+      target="page"
+      position="bottom"
+      height="48px"
+      :strength="2"
+      :div-count="6"
+      :z-index="40"
+      curve="bezier"
+      :exponential="true"
+    />
   </div>
 </template>
 
 <style scoped>
-.profile-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
+.profile-page {
+  padding-top: 6px;
 }
 
-/* ── 顶部用户信息横条 ── */
-.profile-bar {
+/* ── 用户信息 ── */
+.profile-head {
   display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 22px 26px;
-  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 28px;
+  padding-bottom: 28px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 48px;
 }
 
 .profile-avatar {
-  width: 76px;
-  height: 76px;
-  border-radius: 50%;
-  object-fit: cover;
-  border: 3px solid var(--card);
-  box-shadow: 0 0 0 1px var(--border), 0 6px 18px rgba(0, 0, 0, 0.12);
+  width: 96px;
+  height: 96px;
   flex-shrink: 0;
-}
-
-.avatar-fallback {
-  background: var(--brand);
-  color: var(--btn-text);
-  font-weight: 700;
-  font-size: 28px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  border-radius: 0;
+  object-fit: cover;
 }
 
 .profile-info {
   flex: 1;
-  min-width: 200px;
+  min-width: 0;
+}
+
+.profile-kicker {
+  margin-bottom: 8px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.18em;
+  color: var(--text-3);
 }
 
 .profile-nick-row {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  align-items: baseline;
+  gap: 12px;
   flex-wrap: wrap;
 }
 
 .profile-nick {
-  font-size: 21px;
-  font-weight: 800;
+  font-size: 38px;
+  font-weight: 900;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  color: var(--text);
 }
 
-.profile-signature {
-  color: var(--text-2);
-  font-size: 14px;
+.profile-role {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+}
+
+.profile-handle {
   margin-top: 6px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: var(--text-3);
 }
 
-.settings-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+.contact-signature {
+  margin: 0 0 22px;
+  font-size: 14px;
+  line-height: 1.75;
+  color: var(--text-2);
+}
+
+.profile-meta {
+  margin-top: 12px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.text-link {
   flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--accent);
+  white-space: nowrap;
 }
 
-/* ── 下方 1/4 + 3/4 ── */
-.below-grid {
+.text-link:hover {
+  text-decoration: underline;
+}
+
+/* ── 联系方式 + 文章 ── */
+.profile-grid {
   display: grid;
-  grid-template-columns: 1fr 3fr;
-  gap: 18px;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 48px;
   align-items: start;
 }
 
-/* 联系方式（一列） */
-.contact-card {
-  padding: 18px 20px;
+.col-title {
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: var(--text);
 }
 
-.sec-title {
-  font-size: 15px;
-  font-weight: 700;
-  margin-bottom: 12px;
+.col-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
 }
 
-.contact-empty {
+.articles-col .count {
+  margin-left: 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-3);
+}
+
+.contact-col .col-title {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 8px;
+}
+
+.muted-note {
   font-size: 13px;
-  padding: 8px 0;
+  color: var(--text-3);
 }
 
 .contact-list {
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 4px;
 }
 
 .contact-item {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--border);
+  font-family: var(--font-mono);
   font-size: 12px;
   color: var(--text-2);
-  padding: 5px 0;
   word-break: break-all;
 }
 
-.contact-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--brand);
+.contact-mark {
   flex-shrink: 0;
+  color: var(--accent);
+  font-weight: 700;
 }
 
-/* 文章 */
-.articles-card {
-  padding: 18px 22px;
-}
-
-.articles-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: 4px;
-}
-
-.manage-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--brand);
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  padding: 4px 12px;
-  transition: all 0.15s;
-}
-
-.manage-btn:hover {
-  background: var(--brand-light);
-  border-color: var(--brand);
-  text-decoration: none;
-}
-
+/* ── 文章列表 ── */
 .article-list {
   list-style: none;
 }
@@ -304,19 +343,39 @@ function fmtDate(iso: string) {
 .article-item {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 13px 8px;
-  border-radius: 8px;
+  gap: 20px;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--border);
   cursor: pointer;
-  transition: background-color 0.15s;
-}
-
-.article-item:hover {
-  background: var(--bg-soft);
 }
 
 .article-item:last-child {
-  padding-bottom: 13px;
+  border-bottom: none;
+}
+
+.article-cover {
+  display: block;
+  width: 120px;
+  height: 120px;
+  flex-shrink: 0;
+  object-fit: cover;
+  filter: grayscale(100%) contrast(1.1);
+  transition: filter 0.2s;
+}
+
+.article-item:hover .article-cover {
+  filter: grayscale(0%) contrast(1);
+}
+
+.article-cover-plain {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-soft);
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.12em;
 }
 
 .article-text {
@@ -324,42 +383,48 @@ function fmtDate(iso: string) {
   min-width: 0;
 }
 
-.article-title {
-  font-size: 15.5px;
+.article-cat {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 10px;
   font-weight: 700;
-  color: var(--text);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.article-title {
+  margin: 6px 0 8px;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.3;
+  color: var(--article-title);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.article-title:hover {
-  color: var(--brand);
-}
-
-.article-cover {
-  width: 110px;
-  height: 70px;
-  object-fit: cover;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  flex-shrink: 0;
+.article-item:hover .article-title {
+  color: var(--accent);
 }
 
 .article-summary {
-  color: var(--text-2);
   font-size: 13.5px;
-  margin: 4px 0 6px;
+  line-height: 1.6;
+  color: var(--text-2);
   display: -webkit-box;
-  -webkit-line-clamp: 1;
+  -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
 
 .article-meta {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: 12.5px;
+  margin-top: 10px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
 }
 </style>

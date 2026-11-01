@@ -6,8 +6,12 @@ import { useThemeStore } from '@/stores/theme'
 import { useReadingStore } from '@/stores/reading'
 import { api } from '@/api'
 import SearchDialog from '@/components/SearchDialog.vue'
+import ClickSpark from '@/components/ClickSpark.vue'
+import Lenis from 'lenis'
 import Icon from '@/components/Icon.vue'
 import { CATEGORY_LABELS } from '@/types'
+import { registerLenis, scrollToTop } from '@/utils/scroll'
+import { generateAvatar } from '@/utils/avatar'
 
 const route = useRoute()
 const auth = useAuthStore()
@@ -22,6 +26,9 @@ const unreadCount = ref(0)
 theme.init()
 
 
+// 导航头像：有上传用上传的，没有就生成
+const avatarUrl = computed(() => auth.user?.avatar || generateAvatar(auth.user?.username ?? 'ccs'))
+
 // ── 消息未读数（登录后轮询） ──
 async function fetchUnread() {
   if (!auth.isLoggedIn) return
@@ -34,6 +41,12 @@ async function fetchUnread() {
 }
 
 let unreadTimer: ReturnType<typeof setInterval> | null = null
+
+// ── 全站滑动惯性（Lenis）──
+let lenis: Lenis | null = null
+let lenisWatchdog: number | null = null
+let lenisRafTicks = 0
+let lenisDisabled = false
 
 watch(
   () => auth.isLoggedIn,
@@ -130,12 +143,17 @@ function onPageScroll() {
 }
 
 function backToTop() {
-  window.scrollTo({ top: 0, behavior: 'smooth' })
+  scrollToTop()
 }
 
 // 通知详情页打开评论弹窗（由 ArticleView 监听）
 function openArticleComments() {
   window.dispatchEvent(new CustomEvent('ccs:open-comments'))
+}
+
+// 导航栏「删除」→ 由 ArticleView 打开删除确认弹窗
+function requestDeleteArticle() {
+  window.dispatchEvent(new CustomEvent('ccs:delete-article'))
 }
 
 // 离开文章页时清掉阅读上下文
@@ -147,6 +165,35 @@ watch(
 )
 
 onMounted(() => {
+  if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    lenis = new Lenis({ lerp: 0.09, wheelMultiplier: 1, autoRaf: true })
+    registerLenis(lenis)
+
+    // 内嵌浏览器/后台页可能挂起 rAF，Lenis 会因此卡死：
+    // 检测不到帧就直接销毁 Lenis，退回原生滚动。
+    const tick = () => {
+      lenisRafTicks++
+      requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+
+    let lastTicks = 0
+    lenisWatchdog = window.setInterval(() => {
+      if (!lenis || lenisDisabled) return
+      if (lenisRafTicks === lastTicks) {
+        lenisDisabled = true
+        lenis.destroy()
+        lenis = null
+        registerLenis(null)
+        if (lenisWatchdog) {
+          clearInterval(lenisWatchdog)
+          lenisWatchdog = null
+        }
+      }
+      lastTicks = lenisRafTicks
+    }, 700)
+  }
+
   window.addEventListener('keydown', onKeydown)
   document.addEventListener('click', onDocClick)
   window.addEventListener('scroll', onPageScroll, { passive: true })
@@ -158,6 +205,13 @@ onBeforeUnmount(() => {
   window.removeEventListener('scroll', onPageScroll)
   if (clockTimer) clearInterval(clockTimer)
   if (unreadTimer) clearInterval(unreadTimer)
+  if (lenisWatchdog) {
+    clearInterval(lenisWatchdog)
+    lenisWatchdog = null
+  }
+  lenis?.destroy()
+  lenis = null
+  registerLenis(null)
 })
 </script>
 
@@ -167,7 +221,7 @@ onBeforeUnmount(() => {
     <div class="masthead">
       <div class="container masthead-inner">
         <router-link to="/" class="masthead-brand">
-          <span class="masthead-name grad-text">洪都共创空间</span>
+          <span class="masthead-name">洪都共创空间</span>
           <span class="masthead-tag">HONGDU CO-CREATE SPACE · 以技术会友，以共创致远</span>
         </router-link>
 
@@ -215,6 +269,33 @@ onBeforeUnmount(() => {
       </nav>
 
         <div class="navbar-actions">
+          <!-- 文章页操作：评论 / 修改 / 删除，与右侧操作组用竖线隔开 -->
+          <div v-if="route.name === 'article' && reading.articleId" class="article-nav-actions">
+            <button class="article-nav-btn" type="button" @click="openArticleComments">
+              评论 {{ reading.commentCount }}
+            </button>
+            <router-link
+              v-if="reading.canEdit"
+              :to="`/articles/${reading.articleId}/edit`"
+              class="article-nav-btn"
+            >
+              修改
+            </router-link>
+            <button
+              v-if="reading.canEdit"
+              class="article-nav-btn danger"
+              type="button"
+              @click="requestDeleteArticle"
+            >
+              删除
+            </button>
+          </div>
+          <span
+            v-if="route.name === 'article' && reading.articleId"
+            class="nav-divider"
+            aria-hidden="true"
+          ></span>
+
           <!-- 消息铃铛（登录后显示，用户框左侧） -->
           <button
             v-if="auth.isLoggedIn"
@@ -229,25 +310,48 @@ onBeforeUnmount(() => {
             </span>
           </button>
 
+          <!-- 写文章（登录后显示，紧邻消息铃铛） -->
+          <router-link
+            v-if="auth.isLoggedIn"
+            to="/articles/new"
+            class="write-btn"
+            title="写文章"
+            aria-label="写文章"
+          >
+            <Icon name="pen" :size="17" />
+          </router-link>
+
           <!-- 用户框：点击弹出菜单 -->
           <div v-if="auth.isLoggedIn" class="user-entry">
             <button class="user-trigger" type="button" @click="userMenuOpen = !userMenuOpen">
               <img
-                v-if="auth.user?.avatar"
-                :src="auth.user.avatar"
+                :src="avatarUrl"
                 class="nav-avatar"
                 alt=""
                 loading="lazy"
                 decoding="async"
               />
-              <span v-else class="nav-avatar nav-avatar-fallback">
-                {{ auth.user?.nickname?.slice(0, 1) }}
+              <span v-if="!auth.user?.avatar" class="nav-user-tag">
+                [{{ auth.user?.nickname }}]
               </span>
-              <span class="user-nick">{{ auth.user?.nickname }}</span>
+              <span v-else class="user-nick">{{ auth.user?.nickname }}</span>
               <Icon name="chevronDown" :size="14" class="caret" />
             </button>
             <transition name="menu">
               <div v-if="userMenuOpen" class="user-dropdown">
+                <div class="dropdown-head">
+                  <img
+                    :src="avatarUrl"
+                    class="dropdown-avatar"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  />
+                  <div class="dropdown-id">
+                    <div class="dropdown-name">{{ auth.user?.nickname }}</div>
+                    <div class="dropdown-username">@{{ auth.user?.username }}</div>
+                  </div>
+                </div>
                 <router-link
                   :to="`/user/${auth.user?.username}`"
                   class="user-option"
@@ -311,11 +415,19 @@ onBeforeUnmount(() => {
       </transition>
 
   <main class="site-main">
-    <router-view v-slot="{ Component }">
-      <transition name="page" mode="out-in">
-        <component :is="Component" />
-      </transition>
-    </router-view>
+    <ClickSpark
+      spark-color="var(--accent)"
+      :spark-size="9"
+      :spark-radius="20"
+      :spark-count="10"
+      :duration="450"
+    >
+      <router-view v-slot="{ Component }">
+        <transition name="page" mode="out-in">
+          <component :is="Component" />
+        </transition>
+      </router-view>
+    </ClickSpark>
   </main>
 
   <SearchDialog :open="searchOpen" :origin="searchOrigin" @close="searchOpen = false" />
@@ -334,9 +446,10 @@ onBeforeUnmount(() => {
   position: relative;
 }
 
-/* ── 报头行 ── */
+/* ── 报头行：透明底，只用一条 1px 实线收边 ── */
 .masthead {
-  background: var(--header-bg);
+  background: transparent;
+  border-bottom: 1px solid var(--border);
 }
 
 .masthead-inner {
@@ -344,7 +457,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  height: 74px;
+  height: 78px;
 }
 
 .masthead-brand {
@@ -356,18 +469,19 @@ onBeforeUnmount(() => {
 }
 
 .masthead-name {
-  color: #ffffff;
+  color: var(--text);
   font-size: 25px;
-  font-weight: 800;
-  letter-spacing: 3px;
+  font-weight: 900;
+  letter-spacing: 2px;
   line-height: 1.2;
   white-space: nowrap;
 }
 
 .masthead-tag {
-  color: var(--on-navy);
-  font-size: 11px;
-  letter-spacing: 1.6px;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -382,9 +496,10 @@ onBeforeUnmount(() => {
 
 /* 报头时钟（右侧纯文字，实时到秒） */
 .masthead-clock {
-  color: var(--on-navy);
-  font-size: 13px;
-  letter-spacing: 0.6px;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   margin-right: 6px;
@@ -396,42 +511,38 @@ onBeforeUnmount(() => {
   justify-content: center;
   width: 34px;
   height: 34px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
+  border: 1px solid var(--border);
   background: transparent;
-  color: #e6edfb;
-  border-radius: 8px;
+  color: var(--text-2);
+  border-radius: 0;
   cursor: pointer;
-  transition: all 0.15s;
 }
 
 .masthead-icon:hover {
-  background: var(--brand);
-  border-color: var(--brand);
-  color: #fff;
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
-/* 伪搜索框（与主题按钮同风格：透明 + 白描边） */
+/* 伪搜索框：透明底 + 1px 实线，直角 */
 .fake-search {
   display: inline-flex;
   align-items: center;
   gap: 9px;
-  width: 230px;
+  width: 240px;
   height: 36px;
   padding: 0 12px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
+  border: 1px solid var(--border);
   background: transparent;
-  border-radius: 10px;
-  color: #e6edfb;
+  border-radius: 0;
+  color: var(--text-2);
   cursor: pointer;
   font-family: inherit;
-  transition: all 0.15s;
   text-align: left;
 }
 
 .fake-search:hover {
-  background: var(--brand);
-  border-color: var(--brand);
-  color: #fff;
+  border-color: var(--text-3);
+  color: var(--text);
 }
 
 .fake-search-icon {
@@ -440,21 +551,23 @@ onBeforeUnmount(() => {
 
 .fake-search-text {
   flex: 1;
-  font-size: 13.5px;
-  color: rgba(230, 237, 251, 0.85);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
+  color: var(--text-3);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .fake-search-kbd {
-  font-family: inherit;
-  font-size: 11px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  border-radius: 5px;
-  padding: 1px 7px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  border: 1px solid var(--border);
+  border-radius: 0;
+  padding: 1px 6px;
   background: transparent;
-  color: rgba(230, 237, 251, 0.7);
+  color: var(--text-3);
   flex-shrink: 0;
 }
 
@@ -474,11 +587,15 @@ onBeforeUnmount(() => {
   }
 }
 
-/* ── 导航行 ── */
+/* ── 导航行：吸顶，透明底 + 1px 实线 ── */
 .navbar {
+  position: sticky;
   top: 0;
   z-index: 50;
-  background: var(--navy-light);
+  background: var(--nav-bg);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+  backdrop-filter: blur(14px) saturate(150%);
+  border-bottom: 1px solid var(--rule-strong);
 }
 
 .navbar-inner {
@@ -494,9 +611,9 @@ onBeforeUnmount(() => {
   position: sticky;
   top: 0;
   z-index: 49;
-  background: var(--navy-light);
-  border-top: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 10px 24px rgba(10, 16, 30, 0.18);
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
 }
 
 .reading-inner {
@@ -513,9 +630,9 @@ onBeforeUnmount(() => {
 .reading-title {
   flex: 1;
   min-width: 0;
-  color: #ffffff;
+  color: var(--text);
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 700;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -533,21 +650,19 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 5px;
   padding: 5px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.28);
+  border: 1px solid var(--border);
   background: transparent;
-  color: #e6edfb;
-  border-radius: 8px;
-  font-size: 12.5px;
+  color: var(--text-2);
+  border-radius: 0;
+  font-size: 12px;
   font-weight: 600;
-  font-family: inherit;
+  font-family: var(--font-mono);
   cursor: pointer;
-  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
 }
 
 .reading-btn:hover {
-  background: var(--brand);
   border-color: var(--brand);
-  color: #fff;
+  color: var(--brand);
 }
 
 /* 阅读条出入场动画 */
@@ -583,26 +698,25 @@ onBeforeUnmount(() => {
   justify-content: center;
   width: 78px;
   height: 100%;
-  color: var(--on-navy);
+  color: var(--text-2);
   font-size: 13px;
   font-weight: 500;
   white-space: nowrap;
   border-radius: 0;
+  border-bottom: 1px solid transparent;
   background: transparent;
-  transition: background-color 0.2s ease, color 0.2s ease;
 }
 
 .nav-link:hover {
-  background: rgba(255, 255, 255, 0.1);
-  color: #ffffff;
+  color: var(--text);
+  font-weight: 700;
   text-decoration: none;
 }
 
 .nav-link.active {
-  background: var(--brand);
-  color: #ffffff;
-  font-weight: 600;
-  transform: scale(1.06);
+  color: var(--text);
+  font-weight: 700;
+  border-bottom-color: var(--text);
 }
 
 .navbar-actions {
@@ -612,25 +726,69 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 
+.article-nav-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.article-nav-btn {
+  border: none;
+  background: none;
+  padding: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text-2);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.article-nav-btn:hover {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.article-nav-btn.danger {
+  color: var(--danger);
+}
+
+.article-nav-btn.danger:hover {
+  color: var(--danger);
+  text-decoration: underline;
+}
+
+.nav-divider {
+  width: 1px;
+  height: 18px;
+  background: var(--border);
+  flex-shrink: 0;
+}
+
 /* 消息铃铛 */
-.bell-btn {
+/* 消息铃铛 / 写文章：同款图标按钮 */
+.bell-btn,
+.write-btn {
   position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 34px;
   height: 34px;
-  border: none;
+  border: 1px solid transparent;
   background: transparent;
-  color: var(--on-navy);
-  border-radius: 8px;
+  color: var(--text-2);
+  border-radius: 0;
   cursor: pointer;
-  transition: background-color 0.15s, color 0.15s;
+  transition: none;
 }
 
-.bell-btn:hover {
-  background: rgba(255, 255, 255, 0.12);
-  color: #ffffff;
+.bell-btn:hover,
+.write-btn:hover {
+  border-color: var(--border);
+  color: var(--brand);
+  text-decoration: none;
 }
 
 .bell-dot {
@@ -640,15 +798,16 @@ onBeforeUnmount(() => {
   min-width: 17px;
   height: 17px;
   padding: 0 4px;
-  border-radius: 999px;
-  background: #ef4444;
-  color: #fff;
-  font-size: 10.5px;
+  border-radius: 0;
+  background: var(--accent);
+  color: var(--btn-text);
+  font-family: var(--font-mono);
+  font-size: 10px;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 2px solid var(--navy-light);
+  border: 2px solid var(--bg);
   box-sizing: content-box;
   font-variant-numeric: tabular-nums;
 }
@@ -661,18 +820,19 @@ onBeforeUnmount(() => {
 .user-trigger {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  border: none;
+  gap: 8px;
+  min-height: 36px;
+  padding: 4px 10px 4px 4px;
+  border: 1px solid transparent;
   background: transparent;
-  padding: 3px 8px 3px 3px;
-  border-radius: 999px;
+  border-radius: 0;
   cursor: pointer;
-  transition: background-color 0.15s;
   font-family: inherit;
 }
 
 .user-trigger:hover {
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--hover);
+  border-color: var(--border);
 }
 
 .nav-avatar {
@@ -683,20 +843,22 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 
-.nav-avatar-fallback {
-  background: var(--brand);
-  color: var(--btn-text);
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 13px;
+/* 无头像时：等宽 [昵称]，不铺底色 */
+.nav-user-tag {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  color: var(--text-2);
+  white-space: nowrap;
 }
 
 .user-nick {
-  font-size: 13.5px;
-  font-weight: 600;
-  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  color: var(--text-2);
   max-width: 90px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -704,20 +866,58 @@ onBeforeUnmount(() => {
 }
 
 .caret {
-  color: rgba(255, 255, 255, 0.6);
+  color: var(--text-3);
 }
 
 .user-dropdown {
   position: absolute;
-  top: calc(100% + 8px);
+  top: calc(100% + 10px);
   right: 0;
-  min-width: 170px;
+  min-width: 220px;
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 12px;
-  box-shadow: var(--shadow), 0 12px 32px rgba(0, 0, 0, 0.16);
-  padding: 6px;
+  border-top: 2px solid var(--accent);
+  border-radius: 0;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.14);
+  padding: 0;
   z-index: 70;
+}
+
+.dropdown-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.dropdown-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.dropdown-id {
+  min-width: 0;
+}
+
+.dropdown-name {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dropdown-username {
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: var(--text-3);
 }
 
 .user-option {
@@ -725,21 +925,26 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 9px;
   width: 100%;
-  padding: 9px 12px;
+  padding: 10px 14px;
   border: none;
+  border-bottom: 1px solid var(--border);
   background: none;
-  border-radius: 8px;
-  font-size: 14px;
-  font-weight: 500;
-  font-family: inherit;
+  border-radius: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  font-family: var(--font-mono);
   color: var(--text);
   cursor: pointer;
   text-align: left;
 }
 
+.user-option:last-child {
+  border-bottom: none;
+}
+
 .user-option:hover {
-  background: var(--brand-light);
-  color: var(--brand);
+  background: var(--accent);
+  color: var(--btn-text);
   text-decoration: none;
 }
 
@@ -748,56 +953,65 @@ onBeforeUnmount(() => {
 }
 
 .user-option-btn:hover {
-  background: var(--danger-bg);
-  color: var(--danger);
+  background: var(--danger);
+  color: #fff;
 }
 
 /* ── 登录 / 加入：连体组合按钮 ── */
 .auth-group {
-  transition: all 0.15s;
-}
-
-.auth-group:hover {
-  border-color: var(--brand);
+  display: flex;
+  align-items: stretch;
+  height: 34px;
 }
 
 .auth-item {
-  margin: 5px;
-  border-radius: 6px;
+  display: inline-flex;
   align-items: center;
-  padding: 10px 14px;
-  font-size: 13.5px;
-  font-weight: 600;
-  color: #dfe8f8;
-  transition: all 0.15s;
+  border-radius: 0;
+  padding: 0 14px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text-2);
 }
 
 .auth-item:hover {
-  background: var(--brand);
-  color: #fff;
+  background: transparent;
+  color: var(--text);
   text-decoration: none;
 }
 
 .auth-join {
-  color: #ffffff;
+  border: 1px solid var(--accent);
+  background: transparent;
+  color: var(--accent);
+}
+
+.auth-join:hover {
+  background: var(--accent);
+  color: var(--btn-text);
 }
 
 .auth-divider {
   width: 1px;
-  background: rgba(255, 255, 255, 0.25);
+  background: var(--border);
 }
 
 .site-main {
   min-height: calc(100vh - 122px - 110px);
-  padding: 28px 0 48px;
+  padding: 32px 0 64px;
 }
 
 .site-footer {
-  padding: 22px 0;
+  padding: 26px 0;
   text-align: center;
-  font-size: 13.5px;
+  font-size: 12px;
   color: var(--text-2);
-  background: var(--card);
+  background: transparent;
+  border-top: 1px solid var(--border);
+  font-family: var(--font-mono);
+  letter-spacing: 0.04em;
 }
 
 .site-footer p {

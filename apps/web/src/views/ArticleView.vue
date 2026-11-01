@@ -8,6 +8,9 @@ import { useAuthStore } from '@/stores/auth'
 import { useReadingStore } from '@/stores/reading'
 import Icon from '@/components/Icon.vue'
 import MarkdownViewer from '@/components/MarkdownViewer.vue'
+import OutlineSidebar from '@/components/OutlineSidebar.vue'
+import { scrollToElement } from '@/utils/scroll'
+import { generateAvatar } from '@/utils/avatar'
 
 const route = useRoute()
 const auth = useAuthStore()
@@ -322,43 +325,9 @@ interface TocItem {
 }
 const tocItems = ref<TocItem[]>([])
 const activeToc = ref(-1)
-const tocNavRef = ref<HTMLElement | null>(null)
-// 目录整体上下平移的量（px，负值=向上），让当前项停在屏幕竖直中部
-const tocShift = ref(0)
 let tocObserver: MutationObserver | null = null
 let tocScanTimer: number | null = null
 let tocScrollRaf = 0
-
-/**
- * 目录不做高度限制、条目平铺；改用整体 translateY 平移，
- * 让当前高亮的目录项尽量落在屏幕竖直中间（焦点不用追着跑）。
- */
-function updateTocShift(index: number) {
-  const nav = tocNavRef.value
-  if (!nav) return
-  if (index < 0) {
-    tocShift.value = 0
-    return
-  }
-  const el = nav.children[index] as HTMLElement | undefined
-  if (!el) return
-
-  // 去掉已应用的平移，得到未平移时目录顶部的视口坐标
-  const rawTop = nav.getBoundingClientRect().top - tocShift.value
-  const centerY = window.innerHeight / 2
-  // el.offsetTop 相对 nav（nav 已设为 offsetParent）
-  const elCenter = el.offsetTop + el.offsetHeight / 2
-
-  let shift = centerY - rawTop - elCenter
-  // 只向上推：避免目录整体被压到内容下方
-  shift = Math.min(0, shift)
-  // 目录底部至少留一点空间在视口内，别整块滑出屏幕
-  const navHeight = nav.offsetHeight
-  const bottomKeep = 120
-  const minShift = bottomKeep - rawTop - navHeight
-  if (shift < minShift) shift = minShift
-  tocShift.value = Math.min(0, shift)
-}
 
 // 扫描正文标题生成目录
 function scanToc() {
@@ -397,7 +366,12 @@ let tocJumpUntil = 0
 function jumpToHeading(item: TocItem) {
   tocJumpUntil = Date.now() + 700
   activeToc.value = tocItems.value.indexOf(item)
-  item.el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  scrollToElement(item.el)
+}
+
+function onOutlineSelect(index: number) {
+  const item = tocItems.value[index]
+  if (item) jumpToHeading(item)
 }
 
 // 滚动时更新当前高亮的目录项
@@ -419,9 +393,6 @@ function updateActiveToc() {
   }
   activeToc.value = cur
 }
-
-// 高亮项变化时，把目录整体平移到让当前项居中
-watch(activeToc, (i) => updateTocShift(i))
 
 function onTocScroll() {
   if (tocScrollRaf) cancelAnimationFrame(tocScrollRaf)
@@ -456,25 +427,44 @@ watch(
     activeToc.value = -1
     tocObserver?.disconnect()
     tocObserver = null
-    // 同步文章标题给全局导航栏阅读条
-    reading.setTitle(article.value.title)
+    // 同步文章信息给全局导航栏（评论数 / 修改删除权限）
+    reading.setArticle({
+      id: article.value.id,
+      title: article.value.title,
+      commentCount: comments.value.length,
+      canEdit: canEdit.value,
+    })
     nextTick(() => initTocObserver())
   },
 )
 
-// 导航栏阅读条「评论」按钮 → 打开本页评论弹窗
+// 导航栏「评论」按钮 → 打开本页评论弹窗
 function onReadingComments() {
   openComments()
 }
 
+// 导航栏「删除」按钮 → 打开删除确认
+function onReadingDelete() {
+  if (canEdit.value) deleteModal.value = true
+}
+
+watch(
+  () => comments.value.length,
+  (n) => reading.setCommentCount(n),
+)
+
+watch(canEdit, (v) => reading.setCanEdit(v))
+
 onMounted(() => {
   window.addEventListener('ccs:open-comments', onReadingComments)
+  window.addEventListener('ccs:delete-article', onReadingDelete)
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
   window.removeEventListener('scroll', onTocScroll)
   window.removeEventListener('ccs:open-comments', onReadingComments)
+  window.removeEventListener('ccs:delete-article', onReadingDelete)
   tocObserver?.disconnect()
   tocObserver = null
   if (tocScanTimer !== null) window.clearTimeout(tocScanTimer)
@@ -514,16 +504,12 @@ function fmtTime(iso: string) {
         <div class="card author-card">
           <router-link :to="`/user/${article.author_username}`" class="author-head">
             <img
-              v-if="article.author_avatar"
-              :src="article.author_avatar"
+              :src="article.author_avatar || generateAvatar(article.author_username)"
               class="author-avatar"
               alt=""
               loading="lazy"
               decoding="async"
             />
-            <span v-else class="author-avatar author-avatar-fallback">
-              {{ article.author_name.slice(0, 1) }}
-            </span>
             <div class="author-head-info">
               <div class="author-name">
                 {{ article.author_name }}
@@ -570,28 +556,6 @@ function fmtTime(iso: string) {
           <p v-if="article.summary" class="info-summary">{{ article.summary }}</p>
         </div>
 
-        <!-- 评论入口 + 文章操作（跟随文章概括） -->
-        <div class="card side-card">
-          <button class="comments-entry" type="button" @click="commentsModal = true">
-            <span class="comments-entry-icon"><Icon name="clipboard" :size="16" /></span>
-            <span>查看评论</span>
-            <span class="comments-count">{{ comments.length }}</span>
-          </button>
-
-          <div v-if="canEdit" class="article-actions">
-            <router-link
-              :to="`/articles/${article.id}/edit`"
-              class="btn btn-primary action-btn"
-            >
-              <Icon name="edit" :size="14" />
-              修改文章
-            </router-link>
-            <button class="btn btn-danger action-btn" type="button" @click="deleteModal = true">
-              <Icon name="x" :size="14" />
-              删除文章
-            </button>
-          </div>
-        </div>
       </aside>
 
       <!-- 中栏：正文（居中） -->
@@ -614,20 +578,7 @@ function fmtTime(iso: string) {
       <aside v-if="tocItems.length" class="side side-right">
         <div class="toc-panel">
           <p class="toc-title">本页大纲</p>
-          <nav ref="tocNavRef" class="toc-nav" :style="{ transform: `translateY(${tocShift}px)` }">
-            <a
-              v-for="(item, i) in tocItems"
-              :key="i"
-              href="#"
-              class="toc-item"
-              :class="{ active: i === activeToc }"
-              :style="{ paddingLeft: `${8 + (item.level - 1) * 14}px` }"
-              :title="item.text"
-              @click.prevent="jumpToHeading(item)"
-            >
-              {{ item.text }}
-            </a>
-          </nav>
+          <OutlineSidebar :items="tocItems" :active-index="activeToc" @select="onOutlineSelect" />
         </div>
       </aside>
     </div>
@@ -635,7 +586,7 @@ function fmtTime(iso: string) {
     <!-- 图片灯箱 -->
     <teleport to="body">
       <transition name="modal">
-        <div v-if="lightbox" class="lb-mask" @click.self="closeLb" @wheel="onWheel">
+        <div v-if="lightbox" class="lb-mask" data-lenis-prevent @click.self="closeLb" @wheel="onWheel">
         <button class="lb-btn lb-close" type="button" title="关闭（Esc）" @click="closeLb">
           <Icon name="x" :size="20" />
         </button>
@@ -707,7 +658,7 @@ function fmtTime(iso: string) {
     <!-- 评论区弹窗 -->
     <teleport to="body">
       <transition name="modal">
-        <div v-if="commentsModal" class="cm-mask" @click.self="commentsModal = false">
+        <div v-if="commentsModal" class="cm-mask" data-lenis-prevent @click.self="commentsModal = false">
           <div class="cm-modal">
             <div class="cm-head">
               <h3>
@@ -732,8 +683,13 @@ function fmtTime(iso: string) {
                 <li v-for="c in topComments" :key="c.id" class="comment-group">
                   <div class="comment-item">
                     <router-link :to="`/user/${c.username}`" class="comment-avatar-link">
-                      <img v-if="c.avatar" :src="c.avatar" class="comment-avatar" alt="" loading="lazy" decoding="async" />
-                      <span v-else class="comment-avatar comment-avatar-fallback">{{ c.nickname.slice(0, 1) }}</span>
+                      <img
+                        :src="c.avatar || generateAvatar(c.username)"
+                        class="comment-avatar"
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
+                      />
                     </router-link>
                     <div class="comment-body">
                       <div class="comment-head">
@@ -761,8 +717,13 @@ function fmtTime(iso: string) {
                   <ul v-if="repliesOf(c.id).length" class="reply-list">
                     <li v-for="r in repliesOf(c.id)" :key="r.id" class="comment-item">
                       <router-link :to="`/user/${r.username}`" class="comment-avatar-link">
-                        <img v-if="r.avatar" :src="r.avatar" class="comment-avatar comment-avatar-sm" alt="" loading="lazy" decoding="async" />
-                        <span v-else class="comment-avatar comment-avatar-sm comment-avatar-fallback">{{ r.nickname.slice(0, 1) }}</span>
+                        <img
+                          :src="r.avatar || generateAvatar(r.username)"
+                          class="comment-avatar comment-avatar-sm"
+                          alt=""
+                          loading="lazy"
+                          decoding="async"
+                        />
                       </router-link>
                       <div class="comment-body">
                         <div class="comment-head">
@@ -842,7 +803,7 @@ function fmtTime(iso: string) {
     <!-- 删除文章确认窗口 -->
     <teleport to="body">
       <transition name="modal">
-        <div v-if="deleteModal" class="del-mask" @click.self="deleteModal = false">
+        <div v-if="deleteModal" class="del-mask" data-lenis-prevent @click.self="deleteModal = false">
         <div class="del-modal">
           <div class="del-icon"><Icon name="x" :size="30" /></div>
           <h3 class="del-title">确定删除这篇文章吗？</h3>
@@ -1803,4 +1764,302 @@ function fmtTime(iso: string) {
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
+
+/* ── 首页风格统一覆盖 ── */
+.wide {
+  max-width: 1280px;
+}
+
+.article-layout {
+  grid-template-columns: 190px minmax(0, 1fr) 150px;
+  gap: 28px;
+}
+
+.layout-no-toc {
+  grid-template-columns: 190px minmax(0, 1fr);
+}
+
+.side-left {
+  gap: 32px;
+}
+
+/* 侧栏去卡片 */
+.author-card,
+.info-card,
+.side-card {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 0;
+}
+
+.author-card,
+.info-card,
+.side-card {
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.author-avatar {
+  width: 48px;
+  height: 48px;
+  border-radius: 0;
+  border: none;
+  box-shadow: none;
+}
+
+.author-avatar-fallback {
+  background: var(--text);
+  color: var(--bg);
+  font-weight: 900;
+  font-size: 16px;
+}
+
+.author-name {
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.author-name .badge {
+  background: none;
+  padding: 0;
+  border-radius: 0;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.author-name .badge::before {
+  content: '[';
+}
+
+.author-name .badge::after {
+  content: ']';
+}
+
+.author-username {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+
+.author-signature {
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.view-profile {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+}
+
+.info-title {
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.info-cover {
+  border-radius: 10px;
+  overflow: hidden;
+  filter: grayscale(100%) contrast(1.1);
+  transition: filter 0.2s;
+}
+
+.info-cover:hover {
+  filter: none;
+}
+
+.info-row {
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.info-row .badge {
+  background: none;
+  padding: 0;
+  border-radius: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--accent);
+}
+
+.info-row .badge::before {
+  content: '[';
+}
+
+.info-row .badge::after {
+  content: ']';
+}
+
+.info-summary {
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--text-2);
+}
+
+.comments-entry {
+  background: none;
+  border: none;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+}
+
+.comments-entry:hover {
+  background: none;
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.comments-entry-icon {
+  display: inline-flex;
+}
+
+.article-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.article-actions .btn {
+  border-radius: 0;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+}
+
+/* 正文 */
+.title {
+  font-size: clamp(2.25rem, 4vw, 2.75rem);
+  font-weight: 900;
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  margin-bottom: 18px;
+}
+
+.content {
+  max-width: none;
+}
+
+.foot {
+  margin-top: 40px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+/* 大纲 */
+.toc-title {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  margin: 0 0 12px;
+}
+
+.toc-nav {
+  gap: 0;
+}
+
+.toc-item {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  padding: 4px 8px;
+}
+
+.toc-item:hover {
+  background: transparent;
+}
+
+.toc-item.active {
+  background: transparent;
+  color: var(--accent);
+  font-weight: 700;
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+/* 弹窗与评论 */
+.cm-modal {
+  border-radius: 0;
+  border: 1px solid var(--border);
+  box-shadow: none;
+}
+
+.cm-head {
+  border-bottom: 1px solid var(--border);
+}
+
+.cm-close,
+.lb-btn,
+.lb-zoom-btn {
+  border-radius: 0;
+}
+
+.comment-avatar,
+.comment-avatar-sm {
+  border-radius: 0;
+}
+
+.comment-avatar-fallback {
+  background: var(--text);
+  color: var(--bg);
+}
+
+.comment-item {
+  border-radius: 0;
+}
+
+
+/* ── 首页风格补充：正文与按钮去卡片 ── */
+.main {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 0;
+}
+
+.info-summary {
+  background: transparent;
+  border-left: 2px solid var(--accent);
+  border-radius: 0;
+  padding: 4px 0 4px 14px;
+  margin: 14px 0;
+}
+
+.article-actions .btn-primary {
+  background: transparent;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+}
+
+.article-actions .btn-primary:hover {
+  background: var(--accent);
+  color: var(--btn-text);
+}
+
+.article-actions .btn-danger {
+  background: transparent;
+  border: 1px solid var(--danger);
+  color: var(--danger);
+}
+
+.article-actions .btn-danger:hover {
+  background: var(--danger);
+  color: #fff;
+}
+
 </style>

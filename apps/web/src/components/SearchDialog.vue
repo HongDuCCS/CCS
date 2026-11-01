@@ -175,7 +175,7 @@ onMounted(() => input.value?.focus())
 <template>
   <teleport to="body">
     <transition name="mask">
-      <div v-if="open" class="search-mask" @click.self="emit('close')">
+      <div v-if="open" class="search-mask" data-lenis-prevent @click.self="emit('close')">
         <transition name="zoom">
           <div v-if="open" ref="panel" class="search-panel" :style="originStyle">
         <div class="search-input-wrap">
@@ -205,7 +205,7 @@ onMounted(() => input.value?.focus())
           </button>
         </div>
 
-        <div class="search-body">
+        <div class="search-body" data-lenis-prevent>
           <div v-if="searching" class="search-hint"><span class="spinner"></span></div>
           <div v-else-if="!q.trim()" class="search-hint">
             输入关键词搜索{{

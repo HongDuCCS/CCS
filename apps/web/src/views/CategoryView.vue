@@ -5,8 +5,8 @@ import { api } from '@/api'
 import type { ArticleListItem, PageResult } from '@/types'
 import { CATEGORY_LABELS } from '@/types'
 import { useAuthStore } from '@/stores/auth'
-import Icon from '@/components/Icon.vue'
-import SpotlightCard from '@/components/SpotlightCard.vue'
+import GradualBlur from '@/components/GradualBlur.vue'
+import { generateAvatar } from '@/utils/avatar'
 
 const route = useRoute()
 const router = useRouter()
@@ -16,6 +16,8 @@ const current = computed(() => {
   const key = String(route.params.key ?? '')
   return CATEGORY_LABELS[key] ? key : ''
 })
+
+const currentLabel = computed(() => CATEGORY_LABELS[current.value] ?? '')
 
 // 写文章按钮：登录可见；新闻分类仅管理员
 const showWriteBtn = computed(
@@ -39,7 +41,11 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const query = new URLSearchParams({ category: current.value, page: String(page.value), pageSize: '10' })
+    const query = new URLSearchParams({
+      category: current.value,
+      page: String(page.value),
+      pageSize: '10',
+    })
     result.value = await api.get<PageResult<ArticleListItem>>(`/api/articles?${query}`)
   } catch (e) {
     error.value = (e as Error).message
@@ -73,20 +79,34 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="container">
+  <div class="container category">
     <template v-if="current">
-      <div v-if="showWriteBtn" class="top-bar">
-        <router-link :to="`/articles/new?category=${current}`" class="btn btn-primary write-btn">
-          <Icon name="pen" :size="15" />
-          写文章
-        </router-link>
-      </div>
+      <!-- 分类页头 -->
+      <header class="category-head">
+        <div class="category-heading">
+          <span class="category-kicker">ALL POSTS / {{ current.toUpperCase() }}</span>
+          <h1 class="category-title">
+            <span class="prompt">></span>
+            {{ currentLabel }}
+          </h1>
+        </div>
+        <div class="category-side">
+          <span class="category-count">{{ result?.total ?? 0 }} 篇</span>
+          <router-link
+            v-if="showWriteBtn"
+            :to="`/articles/new?category=${current}`"
+            class="write-link"
+          >
+            + 写文章
+          </router-link>
+        </div>
+      </header>
 
       <div v-if="loading" class="skeleton-page">
         <div class="skeleton skeleton-lead"></div>
         <div class="skeleton skeleton-sec-title"></div>
         <div class="skeleton-grid">
-          <div v-for="i in 6" :key="i" class="skeleton-card">
+          <div v-for="i in 4" :key="i" class="skeleton-card">
             <div class="skeleton skeleton-cover"></div>
             <div class="skeleton skeleton-line" style="width: 85%"></div>
             <div class="skeleton skeleton-line" style="width: 55%"></div>
@@ -94,376 +114,395 @@ onMounted(() => {
         </div>
       </div>
       <div v-else-if="error" class="alert alert-error">{{ error }}</div>
-      <div v-else-if="!result?.items.length" class="card empty" style="padding: 60px 0">
+      <div v-else-if="!result?.items.length" class="empty" style="padding: 80px 0">
         这个分类还没有文章
       </div>
 
       <template v-else>
-        <!-- 头条（Lead Story，Straits Times Global 风） -->
-        <SpotlightCard v-if="lead" v-reveal class="lead-card" @click="go(lead)">
+        <!-- 头条：通栏大图 + 黑色遮罩 -->
+        <article v-if="lead" class="lead" @click="go(lead)">
           <img v-if="lead.cover" :src="lead.cover" class="lead-cover" alt="" />
           <div v-else class="lead-cover lead-cover-plain"></div>
-          <div v-if="lead.cover" class="lead-overlay"></div>
-          <span class="lead-flag">头条</span>
-          <div class="lead-body">
-            <span class="badge badge-blue lead-badge">
-              {{ CATEGORY_LABELS[lead.category] ?? lead.category }}
-            </span>
-            <h1 class="lead-title">{{ lead.title }}</h1>
+          <div class="lead-shade"></div>
+
+          <span class="lead-flag">/// LEAD</span>
+
+          <div class="lead-bottom">
+            <h2 class="lead-title">{{ lead.title }}</h2>
             <p class="lead-summary">{{ lead.summary || '（暂无摘要）' }}</p>
             <div class="lead-meta">
-              <router-link :to="`/user/${lead.author_username}`" class="lead-author" @click.stop>
-                <img v-if="lead.author_avatar" :src="lead.author_avatar" class="lead-avatar" alt="" />
-                <span v-else class="lead-avatar lead-avatar-fallback">{{ lead.author_name.slice(0, 1) }}</span>
-                {{ lead.author_name }}
-              </router-link>
+              <span class="lead-cat">{{ currentLabel }}</span>
+              <span class="lead-sep">/</span>
+              <span>{{ lead.author_name }}</span>
+              <span class="lead-sep">/</span>
               <span>{{ fmtDate(lead.published_at ?? lead.created_at) }}</span>
             </div>
           </div>
-        </SpotlightCard>
+        </article>
 
-        <!-- 最新文章流 -->
+        <!-- 最新文章 -->
         <section class="stream">
           <div class="stream-head">
             <h2 class="stream-title">最新文章</h2>
             <span class="stream-count">{{ result?.total ?? 0 }} 篇</span>
           </div>
 
-          <div v-if="!streamItems.length" class="card empty" style="padding: 48px 0">
+          <div v-if="!streamItems.length" class="empty" style="padding: 48px 0">
             暂无更多文章
           </div>
           <div v-else class="stream-grid">
-            <SpotlightCard
-              v-for="(a, i) in streamItems"
+            <article
+              v-for="a in streamItems"
               :key="a.id"
-              v-reveal="{ delay: (i % 3) * 80 }"
               class="stream-card"
               @click="go(a)"
             >
               <div v-if="a.cover" class="stream-cover-wrap">
                 <img :src="a.cover" class="stream-cover" alt="" loading="lazy" decoding="async" />
-                <span class="stream-badge">{{ CATEGORY_LABELS[a.category] ?? a.category }}</span>
+              </div>
+              <div v-else class="stream-cover-wrap stream-cover-plain">
+                <span>{{ currentLabel }}</span>
               </div>
               <div class="stream-body">
-                <div class="stream-item-title">{{ a.title }}</div>
-                <p class="stream-summary">{{ a.summary || '（暂无摘要）' }}</p>
+                <h3 class="stream-item-title">{{ a.title }}</h3>
+                <p v-if="a.summary" class="stream-summary">{{ a.summary }}</p>
                 <div class="stream-meta">
                   <router-link :to="`/user/${a.author_username}`" class="stream-author" @click.stop>
                     <img
-                      v-if="a.author_avatar"
-                      :src="a.author_avatar"
+                      :src="a.author_avatar || generateAvatar(a.author_username)"
                       class="stream-avatar"
                       alt=""
                       loading="lazy"
                       decoding="async"
                     />
-                    <span v-else class="stream-avatar stream-avatar-fallback">
-                      {{ a.author_name.slice(0, 1) }}
-                    </span>
                     {{ a.author_name }}
                   </router-link>
-                  <span class="muted">{{ fmtDate(a.published_at ?? a.created_at) }}</span>
+                  <span>{{ fmtDate(a.published_at ?? a.created_at) }}</span>
                 </div>
               </div>
-            </SpotlightCard>
+            </article>
           </div>
 
           <div v-if="(result?.pages ?? 1) > 1" class="pager">
-            <button class="btn btn-sm" :disabled="page <= 1" @click="goPage(page - 1)">上一页</button>
-            <span class="muted">{{ page }} / {{ result?.pages }}</span>
-            <button class="btn btn-sm" :disabled="page >= (result?.pages ?? 1)" @click="goPage(page + 1)">
-              下一页
+            <button class="pager-btn" :disabled="page <= 1" @click="goPage(page - 1)">
+              &lt;- 上一页
+            </button>
+            <span class="pager-page">{{ page }} / {{ result?.pages }}</span>
+            <button
+              class="pager-btn"
+              :disabled="page >= (result?.pages ?? 1)"
+              @click="goPage(page + 1)"
+            >
+              下一页 -&gt;
             </button>
           </div>
         </section>
       </template>
     </template>
+
+    <!-- 页面底部渐隐模糊 -->
+    <GradualBlur
+      target="page"
+      position="bottom"
+      height="48px"
+      :strength="2"
+      :div-count="6"
+      :z-index="40"
+      curve="bezier"
+      :exponential="true"
+    />
   </div>
 </template>
 
 <style scoped>
-/* ── 骨架屏 ── */
-.skeleton-page {
+/* ── 页头 ── */
+.category {
+  padding-top: 6px;
+}
+
+.category-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 32px;
+}
+
+.category-heading {
+  min-width: 0;
+}
+
+.category-kicker {
+  display: block;
+  margin-bottom: 8px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.18em;
+  color: var(--text-3);
+}
+
+.category-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 44px;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.category-title .prompt {
+  font-family: var(--font-mono);
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.category-side {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  align-items: flex-end;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
-.skeleton-lead {
-  height: 320px;
-  border-radius: 16px;
-  margin-bottom: 12px;
+.category-count {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  color: var(--text-3);
 }
 
-.skeleton-sec-title {
-  width: 140px;
-  height: 28px;
-  margin: 8px 0;
+.write-link {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--accent);
 }
 
-.skeleton-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 18px;
-}
-
-.skeleton-card {
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  overflow: hidden;
-  padding-bottom: 12px;
-}
-
-.skeleton-cover {
-  aspect-ratio: 16 / 10;
-  border-radius: 0;
-  margin-bottom: 12px;
-}
-
-.skeleton-line {
-  height: 13px;
-  margin: 0 12px 8px;
-}
-
-.top-bar {
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: 14px;
-}
-
-.write-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+.write-link:hover {
+  text-decoration: underline;
 }
 
 /* ── 头条 ── */
-.lead-card {
+.lead {
   position: relative;
-  height: 320px;
-  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 420px;
+  padding: 24px;
+  margin-bottom: 64px;
+  overflow: hidden;
   cursor: pointer;
-  box-shadow: var(--shadow), 0 10px 28px rgba(16, 32, 63, 0.12);
-  margin-bottom: 26px;
+  background: #111111;
 }
 
 .lead-cover {
   position: absolute;
   inset: 0;
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
+  filter: grayscale(100%) contrast(1.1);
+  transition: filter 0.2s;
 }
 
-/* 无封面：纯色深蓝底 */
+.lead:hover .lead-cover {
+  filter: grayscale(0%) contrast(1);
+}
+
 .lead-cover-plain {
-  background: linear-gradient(135deg, var(--navy-light), var(--navy));
+  background: #111111;
 }
 
-.lead-overlay {
+.lead-shade {
   position: absolute;
   inset: 0;
-  background: linear-gradient(
-    to top,
-    rgba(10, 20, 40, 0.92) 0%,
-    rgba(10, 20, 40, 0.6) 50%,
-    rgba(10, 20, 40, 0.08) 100%
-  );
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.95) 0%, rgba(0, 0, 0, 0.7) 100%);
+}
+
+.lead-flag,
+.lead-bottom {
+  position: relative;
+  z-index: 1;
 }
 
 .lead-flag {
-  position: absolute;
-  top: 14px;
-  left: 14px;
-  background: var(--brand);
-  color: #fff;
-  font-size: 11.5px;
+  font-family: var(--font-mono);
+  font-size: 12px;
   font-weight: 700;
-  letter-spacing: 2px;
-  padding: 4px 12px;
-  border-radius: 6px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+  letter-spacing: 0.24em;
+  color: var(--accent-bright);
+  text-shadow: 0 2px 0 #000, 0 0 10px rgba(0, 0, 0, 0.6);
 }
 
-.lead-body {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  padding: 20px 24px;
-  color: #fff;
-}
-
-.lead-badge {
-  margin-bottom: 8px;
+.lead-bottom {
+  max-width: 820px;
 }
 
 .lead-title {
-  font-size: 25px;
-  font-weight: 800;
-  letter-spacing: -0.3px;
-  line-height: 1.35;
-  margin-bottom: 6px;
+  font-size: clamp(2rem, 3.6vw, 3rem);
+  font-weight: 900;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  color: #e5e5e5;
+  margin-bottom: 12px;
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
 
 .lead-summary {
-  font-size: 13.5px;
-  color: rgba(255, 255, 255, 0.78);
+  max-width: 62ch;
+  font-size: 14px;
+  line-height: 1.6;
+  color: rgba(229, 229, 229, 0.72);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  margin-bottom: 8px;
 }
 
 .lead-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-  font-size: 12.5px;
-  color: rgba(255, 255, 255, 0.8);
+  gap: 10px;
+  margin-top: 18px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.18em;
+  color: rgba(229, 229, 229, 0.55);
 }
 
-.lead-author {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: rgba(255, 255, 255, 0.9);
-}
-
-.lead-author:hover {
-  color: #ffffff;
-  text-decoration: none;
-}
-
-.lead-avatar {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  object-fit: cover;
-  border: 1px solid rgba(255, 255, 255, 0.4);
-  flex-shrink: 0;
-}
-
-.lead-avatar-fallback {
-  background: var(--brand);
-  color: #fff;
+.lead-cat {
   font-weight: 700;
-  font-size: 11px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  color: var(--accent-bright);
 }
 
-/* ── 最新文章流 ── */
+.lead-sep {
+  color: rgba(229, 229, 229, 0.3);
+}
+
+/* ── 最新文章 ── */
+.stream {
+  margin-bottom: 64px;
+}
+
 .stream-head {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
-  margin-bottom: 14px;
-  padding-bottom: 10px;
+  gap: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 24px;
 }
 
 .stream-title {
-  font-size: 16px;
-  font-weight: 800;
-  letter-spacing: 2px;
-  color: var(--text);
   display: flex;
-  align-items: center;
-  gap: 8px;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  color: var(--text);
 }
 
 .stream-title::before {
-  content: '';
-  display: inline-block;
-  width: 4px;
-  height: 18px;
-  border-radius: 2px;
-  background: var(--brand);
+  content: '>';
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--accent);
 }
 
 .stream-count {
-  font-size: 12.5px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
   color: var(--text-3);
 }
 
 .stream-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 18px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 40px 24px;
 }
 
 .stream-card {
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  background: transparent;
   cursor: pointer;
-  box-shadow: var(--shadow);
-  transition: transform 0.15s, box-shadow 0.15s, border-color 0.15s;
 }
 
-.stream-card:hover {
-  transform: translateY(-3px);
-  border-color: var(--brand);
-  box-shadow: var(--shadow), 0 10px 24px rgba(30, 64, 175, 0.12);
+.stream-card:hover .stream-item-title {
+  color: var(--accent);
 }
 
 .stream-cover-wrap {
-  position: relative;
-  aspect-ratio: 16 / 10;
+  aspect-ratio: 16 / 9;
   overflow: hidden;
+  background: var(--bg-soft);
 }
 
 .stream-cover {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transition: transform 0.3s ease;
+  filter: grayscale(100%) contrast(1.1);
+  transition: filter 0.2s;
 }
 
 .stream-card:hover .stream-cover {
-  transform: scale(1.05);
+  filter: grayscale(0%) contrast(1);
 }
 
-.stream-badge {
-  position: absolute;
-  top: 10px;
-  left: 10px;
-  background: rgba(10, 20, 40, 0.72);
-  color: #fff;
+.stream-cover-plain {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
   font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 1px;
-  padding: 3px 10px;
-  border-radius: 999px;
-  backdrop-filter: blur(4px);
+  letter-spacing: 0.18em;
+  color: var(--text-3);
 }
 
 .stream-body {
-  padding: 12px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  padding-top: 12px;
 }
 
 .stream-item-title {
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1.5;
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.35;
   color: var(--text);
+  margin-bottom: 8px;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  min-height: 45px;
 }
 
 .stream-summary {
+  font-size: 13.5px;
+  line-height: 1.6;
   color: var(--text-2);
-  font-size: 13px;
-  margin: 6px 0 9px;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -475,49 +514,124 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  margin-top: auto;
+  padding-top: 16px;
+  font-family: var(--font-mono);
   font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   color: var(--text-3);
 }
 
 .stream-author {
   display: flex;
   align-items: center;
-  gap: 5px;
-  color: var(--text-2);
+  gap: 6px;
+  font-family: var(--font-mono);
   font-size: 12px;
+  text-transform: uppercase;
+  color: var(--text-2);
   min-width: 0;
 }
 
 .stream-author:hover {
-  color: var(--brand);
+  color: var(--accent);
   text-decoration: none;
 }
 
 .stream-avatar {
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
+  width: 16px;
+  height: 16px;
+  border-radius: 0;
   object-fit: cover;
-  border: 1px solid var(--border);
   flex-shrink: 0;
 }
 
 .stream-avatar-fallback {
-  background: var(--brand);
-  color: #fff;
-  font-weight: 700;
-  font-size: 9px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 9px;
 }
 
+/* ── 分页 ── */
 .pager {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 14px;
-  padding-top: 22px;
-  margin-top: 8px;
+  gap: 20px;
+  padding-top: 40px;
+}
+
+.pager-btn {
+  border: none;
+  background: none;
+  padding: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.pager-btn:hover:not(:disabled) {
+  color: var(--accent);
+}
+
+.pager-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.pager-page {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: var(--text-3);
+}
+
+/* ── 骨架屏 ── */
+.skeleton-page {
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+}
+
+.skeleton-lead {
+  height: 420px;
+  border-radius: 0;
+}
+
+.skeleton-sec-title {
+  width: 200px;
+  height: 34px;
+  margin-bottom: 18px;
+}
+
+.skeleton-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 40px 24px;
+}
+
+.skeleton-card {
+  border: none;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  padding: 16px 0 0;
+}
+
+.skeleton-cover {
+  aspect-ratio: 16 / 9;
+  border-radius: 0;
+  margin-bottom: 12px;
+}
+
+.skeleton-line {
+  height: 12px;
+  margin: 0 0 8px;
 }
 </style>

@@ -4,6 +4,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '@/api'
 import Icon from '@/components/Icon.vue'
+import { generateAvatar } from '@/utils/avatar'
 
 interface InviteInfo {
   code: string
@@ -105,16 +106,12 @@ onMounted(load)
           <!-- 发送人 -->
           <div class="invite-from">
             <img
-              v-if="info.inviter_avatar"
-              :src="info.inviter_avatar"
+              :src="info.inviter_avatar || generateAvatar(info.inviter_name)"
               class="invite-avatar"
               alt=""
               loading="lazy"
               decoding="async"
             />
-            <span v-else class="invite-avatar invite-avatar-fallback">
-              {{ info.inviter_name.slice(0, 1) }}
-            </span>
             <span>
               邀请人：
               <strong>{{ info.inviter_name }}</strong>
@@ -414,4 +411,131 @@ onMounted(load)
   margin-top: 18px;
   letter-spacing: 1px;
 }
+
+/* ── 统一风格 ── */
+.invite-card {
+  border: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.invite-accent {
+  height: 2px;
+  background: var(--accent);
+}
+
+.invite-head {
+  padding-top: 22px;
+}
+
+.invite-kicker,
+.invite-kicker-date {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  color: var(--text-3);
+}
+
+.invite-title {
+  margin: 18px 0 8px;
+  font-size: 44px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  color: var(--text);
+  background: none;
+  -webkit-background-clip: initial;
+  background-clip: initial;
+}
+
+.invite-subtitle {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.2em;
+  color: var(--text-3);
+}
+
+.invite-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 0;
+  border: none;
+  object-fit: cover;
+}
+
+.invite-code-box {
+  margin: 26px 40px 0;
+  padding: 18px 0;
+  border: none;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+}
+
+.invite-code-label {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: var(--text-3);
+}
+
+.invite-code-value {
+  font-family: var(--font-mono);
+  font-size: 32px;
+  font-weight: 900;
+  letter-spacing: 0.18em;
+  color: var(--accent);
+}
+
+.invite-copy {
+  border-radius: 0;
+  background: transparent;
+}
+
+.invite-copy:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.invite-copy-hint,
+.invite-copy-tip {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+}
+
+.invite-preset {
+  margin: 16px 40px 0;
+  background: transparent;
+  border: none;
+  border-left: 2px solid var(--accent);
+  border-radius: 0;
+  padding: 8px 0 8px 12px;
+}
+
+.invite-accept {
+  border-radius: 0;
+  background: transparent;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.invite-accept:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--btn-text);
+}
+
+.invite-invalid-card {
+  border-radius: 0;
+  box-shadow: none;
+  border: 1px solid var(--border);
+}
+
 </style>

@@ -19,11 +19,25 @@
 CCS/
 ├── apps/
 │   ├── web/          # Vue 前端 → Cloudflare Pages
+│   ├── mobile/       # 移动端 H5 / Android（Vue + Vant + Capacitor）→ Cloudflare Pages
 │   ├── desktop/      # Windows 客户端（Tauri 远程壳）
 │   └── api/          # Hono Workers 后端 → Cloudflare Workers + D1
+├── functions/        # Pages Functions 代理（/api、/images → Worker）
 ├── scripts/          # 工具脚本（密码哈希生成）
+├── doc/agent/        # AI 助手的交接记录（见下方「Agent 交接记录」）
 └── package.json      # pnpm workspace 根
 ```
+
+## Agent 交接记录
+
+[`doc/agent/`](doc/agent/) 保存 AI 助手在本仓库工作时留下的记录，目的是让下一个接手的 Agent 或新成员不必从头读代码。
+
+- 入口是 [`doc/agent/README.md`](doc/agent/README.md)：里面有写作约定和全部记录的索引
+- 命名规则 `YYYY-MM-DD-简短主题.md`，一篇一任务，只追加不覆盖
+- 每篇记录写明：范围、结论摘要、具体改动/发现（带 `文件:行号`）、遗留问题、验证方式
+- 新增记录后记得在索引表格里补一行，否则等于没写
+
+> 这里只放「代码实际长什么样」和「上一轮改了什么」；怎么跑、怎么部署仍以本 README 为准。
 
 ## 功能
 

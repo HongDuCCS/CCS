@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import Icon from '@/components/Icon.vue'
+import { generateAvatar } from '@/utils/avatar'
 
 const auth = useAuthStore()
 const route = useRoute()
@@ -28,8 +29,13 @@ const pageTitle = computed(
   <div class="container admin-layout">
     <aside class="sidebar card">
       <div class="side-user">
-        <img v-if="auth.user?.avatar" :src="auth.user.avatar" class="avatar" alt="" loading="lazy" decoding="async" />
-        <span v-else class="avatar">{{ auth.user?.nickname?.slice(0, 1) ?? '?' }}</span>
+        <img
+          :src="auth.user?.avatar || generateAvatar(auth.user?.username ?? 'ccs')"
+          class="avatar"
+          alt=""
+          loading="lazy"
+          decoding="async"
+        />
         <div>
           <div class="side-name">{{ auth.user?.nickname }}</div>
           <div class="side-role">
@@ -62,71 +68,91 @@ const pageTitle = computed(
 }
 
 .sidebar {
-  padding: 18px 14px;
+  padding: 0 20px 0 0;
   position: sticky;
   top: 78px;
+  background: transparent;
+  border: none;
+  border-right: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: none;
 }
 
 .side-user {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 4px 6px 16px;
+  padding: 0 0 16px;
   margin-bottom: 12px;
+  border-bottom: 1px solid var(--border);
 }
 
 .avatar {
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
+  width: 40px;
+  height: 40px;
+  border-radius: 0;
   object-fit: cover;
-  background: var(--brand);
-  color: var(--btn-text);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 700;
-  font-size: 17px;
   flex-shrink: 0;
-  border: 1px solid var(--border);
 }
 
 .side-name {
-  font-weight: 700;
-  font-size: 14.5px;
+  font-weight: 800;
+  font-size: 14px;
 }
 
 .side-role {
   margin-top: 2px;
 }
 
+.side-role .badge {
+  background: none;
+  padding: 0;
+  border-radius: 0;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.side-role .badge::before {
+  content: '[';
+}
+
+.side-role .badge::after {
+  content: ']';
+}
+
 .side-nav {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 0;
 }
 
 .side-link {
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 9px 12px;
-  border-radius: 8px;
+  padding: 9px 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--border);
   color: var(--text-2);
-  font-size: 14px;
+  font-family: var(--font-mono);
+  font-size: 12px;
   font-weight: 500;
 }
 
 .side-link:hover {
-  background: var(--brand-light);
-  color: var(--brand);
+  background: transparent;
+  color: var(--accent);
   text-decoration: none;
 }
 
 .side-link.router-link-exact-active {
-  background: var(--brand);
-  color: var(--btn-text);
-  font-weight: 600;
+  background: transparent;
+  color: var(--accent);
+  font-weight: 700;
+  box-shadow: inset 2px 0 0 var(--accent);
+  padding-left: 10px;
 }
 
 .side-icon {

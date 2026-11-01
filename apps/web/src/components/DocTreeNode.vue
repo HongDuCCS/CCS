@@ -139,11 +139,12 @@ const pad = computed(() => `${props.depth * 15}px`)
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 6px;
-  border-radius: 7px;
+  padding: 7px 6px;
+  border-radius: 0;
   cursor: pointer;
   color: var(--text-2);
-  font-size: 13.5px;
+  font-family: var(--font-mono);
+  font-size: 12px;
   transition: background-color 0.13s, color 0.13s;
   user-select: none;
 }
@@ -158,9 +159,10 @@ const pad = computed(() => `${props.depth * 15}px`)
 }
 
 .tn-row.file.current {
-  background: var(--brand-light);
-  color: var(--brand);
-  font-weight: 600;
+  background: transparent;
+  color: var(--accent);
+  font-weight: 700;
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 .tn-caret {
@@ -175,7 +177,7 @@ const pad = computed(() => `${props.depth * 15}px`)
 
 .tn-icon-folder {
   flex-shrink: 0;
-  color: var(--brand);
+  color: var(--accent);
 }
 
 .tn-icon-file {
@@ -211,13 +213,13 @@ const pad = computed(() => `${props.depth * 15}px`)
   border: none;
   background: transparent;
   color: var(--text-3);
-  border-radius: 5px;
+  border-radius: 0;
   cursor: pointer;
 }
 
 .tn-act:hover {
-  background: var(--bg-soft);
-  color: var(--brand);
+  background: transparent;
+  color: var(--accent);
 }
 
 .tn-act.danger:hover {
@@ -239,9 +241,8 @@ const pad = computed(() => `${props.depth * 15}px`)
   z-index: 10;
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 0;
   padding: 5px;
-  box-shadow: var(--shadow);
 }
 
 .input-sm {

@@ -57,7 +57,7 @@ function resetFilters() {
 </script>
 
 <template>
-  <div class="container">
+  <div class="container tool-page">
     <div class="page-head">
       <!-- 漏斗紧挨标题，筛选条在漏斗右侧向右展开 -->
       <div class="head-left">

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import Icon from '@/components/Icon.vue'
+import GradualBlur from '@/components/GradualBlur.vue'
 
 const welcome = [
   '对计算机技术有真正的兴趣，愿意花时间钻研',
@@ -38,10 +39,20 @@ const ways = [
 </script>
 
 <template>
-  <div class="container narrow">
+  <div class="container about">
+    <!-- 页头 -->
+    <header class="about-head">
+      <span class="kicker">/// ABOUT CCS</span>
+      <h1 class="about-title">以技术会友，以共创致远</h1>
+      <p class="about-lead">
+        CCS 是一个由高中生自发组织的计算机科学互助社区。我们以「共创」为核心理念，
+        聚集一群真正热爱技术的人，在互助中学习，在协作中创造。
+      </p>
+    </header>
+
     <!-- 我们是什么 -->
-    <section class="card block">
-      <h2 class="block-title"><Icon name="user" :size="18" /> 我们是什么</h2>
+    <section class="block">
+      <h2 class="block-title">我们是什么</h2>
       <p class="block-text">
         CCS 是一个由高中生自发组织的<strong>计算机科学互助社区</strong>。我们以「共创」为核心理念，
         聚集一群真正热爱技术的人，在互助中学习，在协作中创造。
@@ -49,8 +60,8 @@ const ways = [
     </section>
 
     <!-- 核心 -->
-    <section class="card block">
-      <h2 class="block-title"><Icon name="pin" :size="18" /> 我们的核心</h2>
+    <section class="block">
+      <h2 class="block-title">我们的核心</h2>
       <div class="core-grid">
         <div class="core-item">
           <span class="core-char">共</span>
@@ -76,21 +87,21 @@ const ways = [
     </section>
 
     <!-- 加入门槛 -->
-    <section class="card block">
-      <h2 class="block-title"><Icon name="settings" :size="18" /> 加入门槛（邀请制）</h2>
+    <section class="block">
+      <h2 class="block-title">加入门槛（邀请制）</h2>
       <p class="block-text">
         CCS 采用<strong>邀请制</strong>，只接受现有成员邀请加入。我们不追求规模，只寻找同频的人。
       </p>
 
       <div class="rule-grid">
-        <div class="rule-card ok">
-          <h3>符合这些特征的人，我们欢迎：</h3>
+        <div class="rule ok">
+          <h3>符合这些特征的人，我们欢迎</h3>
           <ul>
             <li v-for="(w, i) in welcome" :key="i">{{ w }}</li>
           </ul>
         </div>
-        <div class="rule-card no">
-          <h3>不符合这些特征的人，请止步：</h3>
+        <div class="rule no">
+          <h3>不符合这些特征的人，请止步</h3>
           <ul>
             <li v-for="(s, i) in stop" :key="i">{{ s }}</li>
           </ul>
@@ -100,11 +111,11 @@ const ways = [
     </section>
 
     <!-- 互助方式 -->
-    <section class="card block">
-      <h2 class="block-title"><Icon name="rocket" :size="18" /> 我们如何互助</h2>
+    <section class="block">
+      <h2 class="block-title">我们如何互助</h2>
       <div class="ways-grid">
         <div v-for="w in ways" :key="w.title" class="way-item">
-          <span class="way-icon"><Icon :name="w.icon" :size="20" /></span>
+          <span class="way-icon"><Icon :name="w.icon" :size="18" /></span>
           <div>
             <h3>{{ w.title }}</h3>
             <p>{{ w.desc }}</p>
@@ -114,249 +125,279 @@ const ways = [
     </section>
 
     <!-- 加入方式 -->
-    <section class="card block">
-      <h2 class="block-title"><Icon name="arrowRight" :size="18" /> 加入方式</h2>
+    <section class="block">
+      <h2 class="block-title">加入方式</h2>
       <p class="block-text">
         如果你符合上述门槛，并且认识 CCS 的现有成员，可以请他们邀请你加入。
         暂时没有熟人也没关系，可以先关注我们的网站和公开内容，待时机成熟再申请。
       </p>
-      <router-link to="/apply" class="btn btn-primary join-btn">
-        <Icon name="arrowRight" :size="15" />
-        去申请加入
-      </router-link>
+      <router-link to="/apply" class="join-link">去申请加入 -></router-link>
     </section>
 
     <!-- 标语 -->
-    <section class="slogan-block">
+    <div class="slogan-block">
       <p class="slogan-big">以技术会友</p>
-      <p class="slogan-big">以共创致远</p>
-    </section>
+      <p class="slogan-big slogan-soft">以共创致远</p>
+    </div>
+
+    <!-- 页面底部渐隐模糊 -->
+    <GradualBlur
+      target="page"
+      position="bottom"
+      height="48px"
+      :strength="2"
+      :div-count="6"
+      :z-index="40"
+      curve="bezier"
+      :exponential="true"
+    />
   </div>
 </template>
 
 <style scoped>
-.narrow {
-  max-width: 760px;
+.about {
+  max-width: 900px;
+  padding-top: 10px;
 }
 
-/* ── Hero ── */
-.hero {
-  text-align: center;
-  padding: 44px 0 30px;
+/* ── 页头 ── */
+.about-head {
+  padding-bottom: 36px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 64px;
 }
 
-.hero-badge {
-  display: inline-block;
-  background: var(--brand-light);
-  color: var(--brand);
-  font-size: 12.5px;
+.kicker {
+  display: block;
+  margin-bottom: 14px;
+  font-family: var(--font-mono);
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 3px;
-  padding: 5px 16px;
-  border-radius: 999px;
-  margin-bottom: 18px;
+  letter-spacing: 0.2em;
+  color: var(--accent);
 }
 
-.hero-title {
-  font-size: 38px;
-  font-weight: 800;
-  letter-spacing: 4px;
-  margin-bottom: 8px;
+.about-title {
+  font-size: clamp(2.5rem, 4.2vw, 3.25rem);
+  font-weight: 900;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  margin-bottom: 20px;
 }
 
-.hero-sub {
-  color: var(--text-3);
-  font-size: 13px;
-  letter-spacing: 3px;
-  margin-bottom: 16px;
-}
-
-.hero-slogan {
-  font-size: 16px;
+.about-lead {
+  max-width: 64ch;
+  font-size: 15px;
+  line-height: 1.9;
   color: var(--text-2);
-  letter-spacing: 2px;
 }
 
 /* ── 区块 ── */
 .block {
-  padding: 26px 28px;
-  margin-bottom: 18px;
+  margin-bottom: 64px;
 }
 
 .block-title {
   display: flex;
-  align-items: center;
-  gap: 9px;
-  font-size: 17px;
+  align-items: baseline;
+  gap: 10px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 24px;
+  font-size: 30px;
   font-weight: 800;
-  margin-bottom: 14px;
-  color: var(--brand);
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+.block-title::before {
+  content: '>';
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--accent);
 }
 
 .block-text {
-  font-size: 14.5px;
+  max-width: 72ch;
+  font-size: 15px;
   line-height: 1.9;
   color: var(--text-2);
 }
 
 .block-text strong {
   color: var(--text);
+  font-weight: 700;
 }
 
 /* 核心 */
 .core-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px;
-  margin-bottom: 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  margin-bottom: 28px;
 }
 
 .core-item {
-  background: var(--bg-soft);
-  border-radius: 12px;
-  padding: 20px 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
 }
 
 .core-char {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  background: var(--brand);
-  color: #fff;
-  font-size: 20px;
-  font-weight: 800;
+  display: block;
   margin-bottom: 10px;
+  font-size: 40px;
+  font-weight: 900;
+  line-height: 1;
+  color: var(--accent);
 }
 
 .core-item h3 {
-  font-size: 15px;
-  font-weight: 700;
-  margin-bottom: 6px;
+  font-size: 18px;
+  font-weight: 800;
+  margin-bottom: 8px;
+  color: var(--text);
 }
 
 .core-item p {
-  font-size: 13.5px;
-  color: var(--text-2);
+  font-size: 14px;
   line-height: 1.8;
+  color: var(--text-2);
 }
 
 /* 门槛 */
 .rule-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px;
-  margin: 16px 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+  margin: 28px 0;
 }
 
-.rule-card {
-  border-radius: 12px;
-  padding: 18px 20px;
+.rule {
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
 }
 
-.rule-card h3 {
-  font-size: 14px;
-  font-weight: 700;
-  margin-bottom: 10px;
+.rule h3 {
+  font-size: 15px;
+  font-weight: 800;
+  margin-bottom: 12px;
 }
 
-.rule-card ul {
-  padding-left: 18px;
+.rule.ok h3 {
+  color: var(--accent);
+}
+
+.rule.no h3 {
+  color: var(--danger);
+}
+
+.rule ul {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   font-size: 13.5px;
-  line-height: 1.9;
+  line-height: 1.8;
   color: var(--text-2);
 }
 
-.rule-card.ok {
-  background: var(--success-bg);
-  border: 1px solid rgba(22, 163, 74, 0.25);
+.rule li {
+  position: relative;
+  padding-left: 20px;
 }
 
-.rule-card.ok h3 {
-  color: var(--success);
+.rule li::before {
+  position: absolute;
+  left: 0;
+  font-family: var(--font-mono);
+  font-weight: 700;
 }
 
-.rule-card.no {
-  background: var(--danger-bg);
-  border: 1px solid rgba(220, 38, 38, 0.25);
+.rule.ok li::before {
+  content: '+';
+  color: var(--accent);
 }
 
-.rule-card.no h3 {
+.rule.no li::before {
+  content: '-';
   color: var(--danger);
 }
 
 .rule-slogan {
-  font-size: 14.5px;
+  font-size: 15px;
   color: var(--text-2);
 }
 
 .rule-slogan strong {
-  color: var(--brand);
+  color: var(--text);
 }
 
 /* 互助方式 */
 .ways-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px 32px;
 }
 
 .way-item {
   display: flex;
-  gap: 13px;
-  background: var(--bg-soft);
-  border-radius: 12px;
-  padding: 16px 18px;
+  gap: 14px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
 }
 
 .way-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
-  background: var(--brand-light);
-  color: var(--brand);
   flex-shrink: 0;
+  color: var(--accent);
 }
 
 .way-item h3 {
-  font-size: 14.5px;
-  font-weight: 700;
-  margin-bottom: 4px;
+  font-size: 16px;
+  font-weight: 800;
+  margin-bottom: 6px;
+  color: var(--text);
 }
 
 .way-item p {
-  font-size: 13px;
+  font-size: 13.5px;
+  line-height: 1.75;
   color: var(--text-2);
-  line-height: 1.7;
 }
 
 /* 加入 */
-.join-btn {
-  margin-top: 16px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+.join-link {
+  display: inline-block;
+  margin-top: 20px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--accent);
+}
+
+.join-link:hover {
+  text-decoration: underline;
 }
 
 /* 标语 */
 .slogan-block {
+  padding: 48px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
   text-align: center;
-  padding: 34px 0 10px;
 }
 
 .slogan-big {
-  font-size: 26px;
-  font-weight: 800;
-  letter-spacing: 6px;
-  background: linear-gradient(120deg, var(--brand), var(--navy-light));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  line-height: 1.6;
+  font-size: clamp(2.25rem, 4vw, 3rem);
+  font-weight: 900;
+  line-height: 1.2;
+  letter-spacing: 0.04em;
+  color: var(--text);
+}
+
+.slogan-soft {
+  color: var(--text-3);
 }
 </style>

@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '@/api'
 import Icon from '@/components/Icon.vue'
+import { generateAvatar } from '@/utils/avatar'
 
 interface NotificationItem {
   id: number
@@ -58,7 +59,7 @@ function notifyText(n: NotificationItem) {
 </script>
 
 <template>
-  <div class="container narrow">
+  <div class="container narrow tool-page">
     <div class="page-head">
       <h1 class="page-title">消息</h1>
       <span class="muted" style="font-size: 13px">已读消息会在每天 0 点后自动清理</span>
@@ -84,14 +85,12 @@ function notifyText(n: NotificationItem) {
         >
           <span class="msg-dot" v-if="!n.read_at"></span>
           <img
-            v-if="n.actor_avatar"
-            :src="n.actor_avatar"
+            :src="n.actor_avatar || generateAvatar(n.actor_name ?? 'ccs')"
             class="msg-avatar"
             alt=""
             loading="lazy"
             decoding="async"
           />
-          <span v-else class="msg-avatar msg-avatar-fallback">{{ n.actor_name?.slice(0, 1) ?? '?' }}</span>
           <div class="msg-body">
             <p class="msg-content">
               <strong>{{ n.actor_name ?? '匿名用户' }}</strong>
@@ -232,4 +231,54 @@ function notifyText(n: NotificationItem) {
   color: var(--text-3);
   margin-top: 4px;
 }
+
+/* ── 统一工具页风格 ── */
+.msg-item {
+  border-radius: 0;
+}
+
+.msg-item.unread {
+  background: transparent;
+  margin: 0;
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.msg-item.clickable:hover {
+  background: transparent;
+}
+
+.msg-item.clickable:hover .msg-content {
+  color: var(--accent);
+}
+
+.msg-avatar {
+  border-radius: 0;
+  border: none;
+}
+
+.msg-avatar-fallback {
+  display: none;
+}
+
+.msg-dot {
+  border-radius: 0;
+}
+
+.msg-quote {
+  background: transparent;
+  border-left: 2px solid var(--accent);
+  border-radius: 0;
+  padding: 4px 0 4px 10px;
+}
+
+.msg-time {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+}
+
+.msg-article {
+  color: var(--accent);
+}
+
 </style>

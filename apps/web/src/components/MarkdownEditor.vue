@@ -345,7 +345,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="el" class="bytemd-wrap"></div>
+  <div ref="el" class="bytemd-wrap" data-lenis-prevent></div>
 
   <!-- 右键菜单（挂到 body 避免被裁剪） -->
   <Teleport to="body">

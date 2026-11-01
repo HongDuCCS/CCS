@@ -32,13 +32,17 @@ async function submit() {
 </script>
 
 <template>
-  <div class="container narrow">
-    <div class="card">
-      <h1 class="page-title">成员登录</h1>
-      <p class="muted" style="margin-bottom: 20px">
-        CCS 采用邀请制，只有申请通过审核或被邀请的成员才能登录。
-      </p>
+  <div class="container login-page">
+    <header class="login-head">
+      <span class="kicker">/// MEMBER LOGIN</span>
+      <h1 class="login-title">
+        <span class="prompt">></span>
+        成员登录
+      </h1>
+      <p class="login-sub">CCS 采用邀请制，只有申请通过审核或被邀请的成员才能登录。</p>
+    </header>
 
+    <div class="login-body">
       <div v-if="error" class="alert alert-error">{{ error }}</div>
 
       <form @submit.prevent="submit">
@@ -56,21 +60,114 @@ async function submit() {
             autocomplete="current-password"
           />
         </div>
-        <button class="btn btn-primary" style="width: 100%" :disabled="loading">
+        <button class="login-submit" :disabled="loading">
           {{ loading ? '登录中…' : '登 录' }}
         </button>
       </form>
 
-      <p class="muted" style="margin-top: 16px; text-align: center">
+      <p class="login-alt">
         还不是成员？
-        <router-link to="/apply">加入 CCS</router-link>
+        <router-link to="/apply">加入 CCS -></router-link>
       </p>
     </div>
   </div>
 </template>
 
 <style scoped>
-.narrow {
+.login-page {
+  max-width: 760px;
+  padding-top: 14px;
+}
+
+.login-head {
+  padding-bottom: 28px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 36px;
+}
+
+.kicker {
+  display: block;
+  margin-bottom: 12px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  color: var(--accent);
+}
+
+.login-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 44px;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  margin-bottom: 16px;
+}
+
+.login-title .prompt {
+  font-family: var(--font-mono);
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.login-sub {
+  max-width: 56ch;
+  font-size: 14px;
+  line-height: 1.8;
+  color: var(--text-2);
+}
+
+.login-body {
   max-width: 420px;
+}
+
+.login-body label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.login-submit {
+  width: 100%;
+  margin-top: 8px;
+  padding: 12px 16px;
+  border: 1px solid var(--accent);
+  background: transparent;
+  color: var(--accent);
+  border-radius: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  cursor: pointer;
+}
+
+.login-submit:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--btn-text);
+}
+
+.login-submit:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.login-alt {
+  margin-top: 20px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--text-3);
+}
+
+.login-alt a {
+  color: var(--accent);
+  font-weight: 700;
 }
 </style>

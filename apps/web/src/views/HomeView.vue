@@ -5,21 +5,14 @@ import { api } from '@/api'
 import type { ArticleListItem } from '@/types'
 import { CATEGORY_LABELS } from '@/types'
 import Icon from '@/components/Icon.vue'
-import SpotlightCard from '@/components/SpotlightCard.vue'
+import GradualBlur from '@/components/GradualBlur.vue'
+import { generateAvatar } from '@/utils/avatar'
 
 const router = useRouter()
-
-const CATEGORY_ICONS: Record<string, string> = {
-  news: 'news',
-  project: 'rocket',
-  knowledge: 'book',
-  event: 'calendar',
-}
 
 const sections = Object.entries(CATEGORY_LABELS).map(([key, label]) => ({
   key,
   label,
-  icon: CATEGORY_ICONS[key] ?? 'pin',
 }))
 
 // 头条区：跨分类最新文章
@@ -81,52 +74,58 @@ function fmtDate(iso: string | null) {
 </script>
 
 <template>
-  <div class="container">
-    <!-- 头条区（现代报纸头版） -->
-    <div v-if="headline" class="headline-grid">
-      <!-- 主头条 -->
+  <div class="container home">
+    <!-- 头条区：左右两栏等高的 CSS Grid -->
+    <div v-if="headline" class="headline-grid" :class="{ solo: !secondary.length }">
+      <!-- 主头条：图片铺满 + 纯黑遮罩 + 上下分离的 Flex 排版 -->
       <article class="hero-card" @click="go(headline)">
         <img v-if="headline.cover" :src="headline.cover" class="hero-cover" alt="" />
         <div v-else class="hero-cover hero-cover-plain"></div>
-        <div v-if="headline.cover" class="hero-overlay"></div>
-        <span class="hero-flag">头版头条</span>
-        <div class="hero-body">
-          <div class="hero-meta">
-            <span class="badge badge-blue">
-              {{ CATEGORY_LABELS[headline.category] ?? headline.category }}
-            </span>
-            <span class="hero-author">{{ headline.author_name }}</span>
-            <span class="hero-time">{{ fmtDate(headline.published_at ?? headline.created_at) }}</span>
-          </div>
+        <div class="hero-shade"></div>
+
+        <span class="hero-flag">/// HEADLINE</span>
+
+        <div class="hero-bottom">
           <h1 class="hero-title">{{ headline.title }}</h1>
           <p class="hero-summary">{{ headline.summary || '（暂无摘要）' }}</p>
+          <div class="hero-meta">
+            <span class="hero-cat">
+              {{ CATEGORY_LABELS[headline.category] ?? headline.category }}
+            </span>
+            <span class="hero-meta-sep">/</span>
+            <span>{{ headline.author_name }}</span>
+            <span class="hero-meta-sep">/</span>
+            <span>{{ fmtDate(headline.published_at ?? headline.created_at) }}</span>
+          </div>
         </div>
       </article>
 
-      <!-- 次头条 -->
-      <div class="secondary-col">
-        <SpotlightCard
-          v-for="s in secondary"
-          :key="s.id"
-          class="secondary-card"
-          @click="go(s)"
-        >
-          <img v-if="s.cover" :src="s.cover" class="secondary-cover" alt="" loading="lazy" decoding="async" />
+      <!-- 次头条：与左侧同高，条目等分 -->
+      <div v-if="secondary.length" class="secondary-col">
+        <article v-for="s in secondary" :key="s.id" class="secondary-item" @click="go(s)">
+          <img
+            v-if="s.cover"
+            :src="s.cover"
+            class="secondary-cover"
+            alt=""
+            loading="lazy"
+            decoding="async"
+          />
+          <div v-else class="secondary-cover secondary-cover-plain">
+            <Icon name="image" :size="18" />
+          </div>
           <div class="secondary-body">
-            <span class="badge badge-blue secondary-badge">
-              {{ CATEGORY_LABELS[s.category] ?? s.category }}
-            </span>
+            <span class="secondary-cat">{{ CATEGORY_LABELS[s.category] ?? s.category }}</span>
             <div class="secondary-title">{{ s.title }}</div>
             <div class="secondary-meta">
-              {{ s.author_name }} · {{ fmtDate(s.published_at ?? s.created_at) }}
+              <span>{{ s.author_name }}</span>
+              <span>{{ fmtDate(s.published_at ?? s.created_at) }}</span>
             </div>
           </div>
-        </SpotlightCard>
+        </article>
       </div>
     </div>
-    <div v-else-if="!latestLoading" class="card empty" style="padding: 60px 0">
-      还没有文章，敬请期待
-    </div>
+    <div v-else-if="!latestLoading" class="empty">还没有文章，敬请期待</div>
 
     <!-- 加载骨架 -->
     <div v-if="latestLoading" class="skeleton-home">
@@ -134,7 +133,7 @@ function fmtDate(iso: string | null) {
       <div v-for="i in 4" :key="i" class="skeleton-section">
         <div class="skeleton skeleton-sec-title"></div>
         <div class="skeleton-grid">
-          <div v-for="j in 4" :key="j" class="skeleton-card">
+          <div v-for="j in 2" :key="j" class="skeleton-card">
             <div class="skeleton skeleton-cover"></div>
             <div class="skeleton skeleton-line" style="width: 85%"></div>
             <div class="skeleton skeleton-line" style="width: 55%"></div>
@@ -143,336 +142,345 @@ function fmtDate(iso: string | null) {
       </div>
     </div>
 
-    <!-- 分类栏目 -->
     <template v-else>
       <!-- 文档中心入口 -->
-      <router-link to="/docs" class="card docs-entry">
-        <span class="docs-entry-icon"><Icon name="book" :size="20" /></span>
+      <router-link to="/docs" class="docs-entry">
+        <Icon name="book" :size="17" class="docs-entry-icon" />
         <span class="docs-entry-text">
-          <span class="docs-entry-title">📚 文档中心</span>
+          <span class="docs-entry-title">文档中心</span>
           <span class="docs-entry-desc">每篇文档独立成册：命名、封面、文件与文件夹都归它自己</span>
         </span>
-        <span class="docs-entry-go">
-          进入
-          <Icon name="arrowRight" :size="15" />
-        </span>
+        <span class="docs-entry-go">进入 -></span>
       </router-link>
 
       <!-- 最近文档 -->
       <div v-if="recentDocs.length" class="recent-docs">
-        <router-link v-for="d in recentDocs" :key="d.id" :to="`/docs/${d.id}`" class="card recent-doc">
+        <router-link v-for="d in recentDocs" :key="d.id" :to="`/docs/${d.id}`" class="recent-doc">
           <div v-if="d.cover" class="recent-doc-cover">
             <img :src="d.cover" alt="" loading="lazy" decoding="async" />
-          </div>
-          <div v-else class="recent-doc-cover recent-doc-cover-plain">
-            <Icon name="fileText" :size="20" />
           </div>
           <div class="recent-doc-body">
             <div class="recent-doc-title">{{ d.title }}</div>
             <p v-if="d.summary" class="recent-doc-summary">{{ d.summary }}</p>
             <div class="recent-doc-meta">
               <span>{{ d.author_name }}</span>
-              <span class="muted">{{ fmtDate(d.updated_at) }}</span>
+              <span>{{ fmtDate(d.updated_at) }}</span>
             </div>
           </div>
         </router-link>
       </div>
 
       <div class="sections">
-        <section
-          v-for="(s, si) in sections"
-          :key="s.key"
-          v-reveal="{ delay: si * 70 }"
-          class="card section"
-        >
-      <div class="section-head">
-        <h2 class="section-title">
-          <span class="section-icon"><Icon :name="s.icon" :size="16" /></span>
-          {{ s.label }}
-        </h2>
-        <router-link :to="`/category/${s.key}`" class="more">
-          更多
-          <Icon name="arrowRight" :size="14" />
-        </router-link>
-      </div>
+        <section v-for="s in sections" :key="s.key" class="section">
+          <!-- 标题下的 1px 骨架线，贯穿整行 -->
+          <div class="section-head">
+            <h2 class="section-title">{{ s.label }}</h2>
+            <router-link :to="`/category/${s.key}`" class="more">
+              更多 <span class="more-arrow">-></span>
+            </router-link>
+          </div>
 
-      <div v-if="!articles[s.key]?.length" class="empty" style="padding: 28px 0">
-        还没有内容，敬请期待
-      </div>
-      <div v-else class="card-grid">
-        <SpotlightCard
-          v-for="(a, i) in articles[s.key]"
-          :key="a.id"
-          v-reveal="{ delay: i * 60 }"
-          class="mini-card"
-          @click="go(a)"
-        >
-          <div v-if="a.cover" class="mini-cover-wrap">
-            <img :src="a.cover" class="mini-cover" alt="" loading="lazy" decoding="async" />
+          <div v-if="!articles[s.key]?.length" class="empty" style="padding: 24px 0">
+            还没有内容，敬请期待
           </div>
-          <div class="mini-body">
-            <div class="mini-title">{{ a.title }}</div>
-            <div class="mini-meta">
-              <router-link :to="`/user/${a.author_username}`" class="author" @click.stop>
-                <img
-                  v-if="a.author_avatar"
-                  :src="a.author_avatar"
-                  class="author-avatar"
-                  alt=""
-                  loading="lazy"
-                  decoding="async"
-                />
-                <span v-else class="author-avatar author-fallback">{{ a.author_name.slice(0, 1) }}</span>
-                {{ a.author_name }}
-              </router-link>
-              <span class="muted">{{ fmtDate(a.published_at ?? a.created_at) }}</span>
-            </div>
+          <div v-else class="card-grid">
+            <article v-for="a in articles[s.key]" :key="a.id" class="mini-card" @click="go(a)">
+              <div v-if="a.cover" class="mini-cover-wrap">
+                <img :src="a.cover" class="mini-cover" alt="" loading="lazy" decoding="async" />
+              </div>
+              <div v-else class="mini-cover-wrap mini-cover-plain">
+                <Icon name="image" :size="20" />
+              </div>
+              <div class="mini-body">
+                <h3 class="mini-title">{{ a.title }}</h3>
+                <p v-if="a.summary" class="mini-summary">{{ a.summary }}</p>
+                <div class="mini-meta">
+                  <router-link :to="`/user/${a.author_username}`" class="author" @click.stop>
+                    <img
+                      :src="a.author_avatar || generateAvatar(a.author_username)"
+                      class="author-avatar"
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                    />
+                    {{ a.author_name }}
+                  </router-link>
+                  <span>{{ fmtDate(a.published_at ?? a.created_at) }}</span>
+                </div>
+              </div>
+            </article>
           </div>
-        </SpotlightCard>
-      </div>
-      </section>
+        </section>
       </div>
     </template>
+
+    <!-- 页面底部渐隐模糊 -->
+    <GradualBlur
+      target="page"
+      position="bottom"
+      height="48px"
+      :strength="2"
+      :div-count="6"
+      :z-index="40"
+      curve="bezier"
+      :exponential="true"
+    />
   </div>
 </template>
 
 <style scoped>
+/* ── 页面与统一节奏：区块之间 64px ── */
+.home {
+  padding-top: 10px;
+}
+
+.headline-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  gap: 48px;
+  align-items: stretch;
+  margin-bottom: 64px;
+}
+
+.headline-grid.solo {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 /* ── 骨架屏 ── */
 .skeleton-home {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 64px;
 }
 
 .skeleton-hero {
-  height: 360px;
-  border-radius: 18px;
+  height: 460px;
+  border-radius: 0;
 }
 
 .skeleton-section {
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 18px 22px;
-  box-shadow: var(--shadow);
+  background: transparent;
+  border: none;
+  padding: 0;
 }
 
 .skeleton-sec-title {
-  width: 160px;
-  height: 30px;
-  margin-bottom: 16px;
+  width: 200px;
+  height: 34px;
+  margin-bottom: 24px;
 }
 
 .skeleton-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 16px;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 32px 24px;
 }
 
 .skeleton-card {
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  overflow: hidden;
-  padding-bottom: 12px;
+  border: none;
+  border-radius: 0;
+  padding: 0;
 }
 
 .skeleton-cover {
-  aspect-ratio: 16 / 10;
+  aspect-ratio: 16 / 9;
   border-radius: 0;
-  margin-bottom: 12px;
+  margin-bottom: 16px;
 }
 
 .skeleton-line {
-  height: 13px;
-  margin: 0 12px 8px;
+  height: 12px;
+  margin: 0 0 8px;
 }
 
-/* ── 头条区 ── */
-.headline-grid {
-  display: grid;
-  grid-template-columns: 1.55fr 1fr;
-  gap: 18px;
-  margin-bottom: 22px;
-}
-
+/* ── Hero：图片铺满，黑色遮罩，Flex 上下张力 ── */
 .hero-card {
   position: relative;
-  /* 用 min-height：grid 行高由较高的一列决定，主头条会自动拉伸到与次头条列同高 */
-  min-height: 360px;
-  border-radius: 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 460px;
+  padding: 24px;
   overflow: hidden;
+  border-radius: 16px;
   cursor: pointer;
-  box-shadow: var(--shadow), 0 12px 32px rgba(0, 0, 0, 0.12);
-  transition: box-shadow 0.2s ease;
+  background: #111111;
 }
 
-.hero-card:hover {
-  box-shadow: var(--shadow), 0 16px 40px rgba(0, 0, 0, 0.18);
-}
-
-/* 旋转光束边框（科技感） */
-.hero-card::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1.5px;
-  background: conic-gradient(
-    from var(--beam-angle),
-    transparent 0deg 290deg,
-    rgba(96, 165, 250, 0.85) 335deg,
-    transparent 360deg
-  );
-  -webkit-mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask:
-    linear-gradient(#fff 0 0) content-box,
-    linear-gradient(#fff 0 0);
-  mask-composite: exclude;
-  animation: border-beam 5s linear infinite;
-  pointer-events: none;
-}
-
-@property --beam-angle {
-  syntax: '<angle>';
-  initial-value: 0deg;
-  inherits: false;
-}
-
-@keyframes border-beam {
-  to {
-    --beam-angle: 360deg;
-  }
-}
-
+/* 强制铺满，绝不拉伸变形；灰度 + 渐变遮罩负责暗色 */
 .hero-cover {
   position: absolute;
   inset: 0;
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
+  filter: grayscale(100%);
+  transition: filter 0.2s;
 }
 
-/* 无封面：纯色深蓝底（不显示占位封面） */
+/* 悬停时恢复彩色（渐变遮罩保留） */
+.hero-card:hover .hero-cover {
+  filter: none;
+}
+
 .hero-cover-plain {
-  background: linear-gradient(135deg, var(--navy-light), var(--navy));
+  background: #111111;
 }
 
-.hero-overlay {
+/* 极客滤镜：缩略图默认黑白，悬停恢复彩色 */
+.secondary-cover,
+.mini-cover,
+.recent-doc-cover img {
+  filter: grayscale(100%) contrast(1.1);
+  transition: filter 0.2s;
+}
+
+.secondary-item:hover .secondary-cover,
+.mini-card:hover .mini-cover,
+.recent-doc:hover .recent-doc-cover img {
+  filter: grayscale(0%) contrast(1);
+}
+
+/* 纯黑半透明遮罩，压掉图片细节 */
+.hero-shade {
   position: absolute;
   inset: 0;
-  background: linear-gradient(
-    to top,
-    rgba(10, 20, 40, 0.9) 0%,
-    rgba(10, 20, 40, 0.55) 45%,
-    rgba(10, 20, 40, 0.05) 100%
-  );
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.95) 0%, rgba(0, 0, 0, 0.6) 100%);
+}
+
+.hero-flag,
+.hero-bottom {
+  position: relative;
+  z-index: 1;
 }
 
 .hero-flag {
-  position: absolute;
-  top: 16px;
-  left: 16px;
-  background: var(--brand);
-  color: #fff;
+  font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 700;
-  letter-spacing: 2px;
-  padding: 4px 12px;
-  border-radius: 6px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+  letter-spacing: 0.24em;
+  color: var(--accent-bright);
 }
 
-.hero-body {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  padding: 22px 26px;
-  color: #fff;
-}
-
-.hero-meta {
+.hero-bottom {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 10px;
-  font-size: 13px;
-  color: rgba(255, 255, 255, 0.85);
+  flex-direction: column;
+  align-items: flex-start;
 }
 
 .hero-title {
-  font-size: 26px;
-  font-weight: 800;
-  letter-spacing: -0.3px;
-  line-height: 1.35;
-  margin-bottom: 8px;
+  font-size: clamp(2.25rem, 4vw, 3rem);
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: #e2e8f0;
+  text-shadow: 0 2px 16px rgba(0, 0, 0, 0.45);
+  margin-bottom: 12px;
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
 
 .hero-summary {
+  max-width: 52ch;
   font-size: 13.5px;
-  color: rgba(255, 255, 255, 0.75);
+  line-height: 1.6;
+  color: rgba(226, 232, 240, 0.72);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
 
-/* 次头条 */
+/* 作者 / 时间：浅灰等宽小字，字距拉大 */
+.hero-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 18px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.18em;
+  color: rgba(226, 232, 240, 0.55);
+}
+
+.hero-cat {
+  font-weight: 700;
+  color: var(--accent-bright);
+}
+
+.hero-meta-sep {
+  color: rgba(226, 232, 240, 0.3);
+}
+
+/* ── 右侧列表：与左栏同高，条目等分撑满 ── */
 .secondary-col {
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  /* 多余空间分到卡片之间：第一张贴顶、最后一张贴底，与主头条底部齐平 */
-  justify-content: space-between;
-}
-
-.secondary-card {
-  display: flex;
-  gap: 14px;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 14px;
-  cursor: pointer;
-  box-shadow: var(--shadow);
-  transition: transform 0.15s, box-shadow 0.15s, border-color 0.15s;
-}
-
-.secondary-card:hover {
-  transform: translateY(-2px);
-  border-color: var(--brand);
-  box-shadow: var(--shadow), 0 8px 22px rgba(37, 99, 235, 0.12);
-}
-
-.secondary-cover {
-  width: 92px;
-  height: 76px;
-  border-radius: 10px;
-  object-fit: cover;
-  flex-shrink: 0;
-  border: 1px solid var(--border);
-}
-
-.secondary-body {
+  justify-content: flex-start;
   min-width: 0;
 }
 
-.secondary-badge {
-  margin-bottom: 6px;
+.secondary-item {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  min-width: 0;
+}
+
+.secondary-item:last-child {
+  border-bottom: none;
+}
+
+.secondary-item:hover .secondary-title {
+  color: var(--accent);
+}
+
+/* 120×120 正方形，cover 裁剪 */
+.secondary-cover {
+  display: block;
+  width: 120px;
+  height: 120px;
+  flex-shrink: 0;
+  object-fit: cover;
+  border-radius: 10px;
+}
+
+.secondary-cover-plain {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-soft);
+  color: var(--text-3);
+}
+
+.secondary-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.secondary-cat {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
 }
 
 .secondary-title {
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1.45;
-  color: var(--text);
+  margin: 8px 0 10px;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.3;
+  color: var(--article-title);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -480,124 +488,127 @@ function fmtDate(iso: string | null) {
 }
 
 .secondary-meta {
-  margin-top: 6px;
+  display: flex;
+  gap: 12px;
+  font-family: var(--font-mono);
   font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   color: var(--text-3);
 }
 
-/* ── 分类栏目 ── */
+/* ── 文档中心横幅 ── */
 .docs-entry {
   display: flex;
   align-items: center;
   gap: 14px;
-  margin-bottom: 20px;
-  padding: 16px 20px;
+  margin: 0 0 64px;
+  padding: 18px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  background: transparent;
   color: var(--text);
-  text-decoration: none;
-  transition: border-color 0.15s, box-shadow 0.15s;
 }
 
 .docs-entry:hover {
-  border-color: var(--brand);
+  border-color: var(--accent);
   text-decoration: none;
-  box-shadow: var(--shadow), 0 6px 20px rgba(37, 99, 235, 0.1);
+}
+
+.docs-entry:hover .docs-entry-title {
+  color: var(--accent);
+}
+
+.docs-entry:hover .docs-entry-go {
+  text-decoration: underline;
 }
 
 .docs-entry-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  background: var(--brand-light);
-  color: var(--brand);
   flex-shrink: 0;
+  color: var(--accent);
 }
 
 .docs-entry-text {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
 }
 
 .docs-entry-title {
-  font-size: 16px;
-  font-weight: 800;
+  font-size: 19px;
+  font-weight: 900;
+  letter-spacing: 0.01em;
 }
 
 .docs-entry-desc {
-  font-size: 12.5px;
-  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .docs-entry-go {
   margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--brand);
-  font-size: 13.5px;
-  font-weight: 600;
   flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--accent);
 }
 
-/* 最近文档（首页） */
+/* ── 最近文档 ── */
 .recent-docs {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 16px;
-  margin-bottom: 20px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 28px;
+  margin-bottom: 64px;
 }
 
 .recent-doc {
-  overflow: hidden;
   display: flex;
   flex-direction: column;
-  padding: 0;
+  background: transparent;
   color: var(--text);
-  transition: transform 0.15s, box-shadow 0.15s, border-color 0.15s;
 }
 
 .recent-doc:hover {
-  transform: translateY(-3px);
-  border-color: var(--brand);
   text-decoration: none;
-  box-shadow: var(--shadow), 0 10px 24px rgba(37, 99, 235, 0.12);
+}
+
+.recent-doc:hover .recent-doc-title {
+  color: var(--accent);
 }
 
 .recent-doc-cover {
-  aspect-ratio: 16 / 7;
+  aspect-ratio: 4 / 3;
   overflow: hidden;
+  border-radius: 10px;
   background: var(--bg-soft);
 }
 
 .recent-doc-cover img {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
 
-.recent-doc-cover-plain {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text-3);
-  background: linear-gradient(135deg, var(--navy-light), var(--brand-light));
-}
-
 .recent-doc-body {
-  padding: 11px 14px 13px;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
   flex: 1;
+  padding: 12px 0 0;
 }
 
 .recent-doc-title {
-  font-size: 14px;
-  font-weight: 700;
+  font-size: 15px;
+  font-weight: 800;
   line-height: 1.45;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -606,7 +617,7 @@ function fmtDate(iso: string | null) {
 }
 
 .recent-doc-summary {
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--text-2);
   line-height: 1.55;
   display: -webkit-box;
@@ -620,157 +631,236 @@ function fmtDate(iso: string | null) {
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  font-size: 11.5px;
-  color: var(--text-2);
+  margin-top: auto;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
 }
 
-/* 分类栏目 */
+/* ── 分类区：2 列网格，标题下 1px 骨架线 ── */
+.sections {
+  display: flex;
+  flex-direction: column;
+  gap: 64px;
+}
+
 .section {
-  padding: 18px 22px;
-  margin-bottom: 20px;
+  padding: 0;
+  border: none;
+  background: transparent;
 }
 
 .section-head {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
-  margin-bottom: 14px;
-  padding-bottom: 12px;
+  gap: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 24px;
 }
 
 .section-title {
-  font-size: 16px;
+  font-size: 30px;
   font-weight: 800;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  letter-spacing: 0.5px;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  color: var(--text);
 }
 
-.section-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  background: var(--brand-light);
-  color: var(--brand);
+/* 终端提示符 */
+.section-title::before {
+  content: '>';
+  margin-right: 10px;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--accent);
 }
 
 .more {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 13px;
+  font-family: var(--font-mono);
+  font-size: 11px;
   font-weight: 600;
-  color: var(--brand);
-  padding: 4px 12px;
-  border-radius: 7px;
-  border: 1px solid var(--border);
-  transition: all 0.15s;
+  letter-spacing: 0.1em;
+  color: var(--text-3);
 }
 
 .more:hover {
-  background: var(--brand-light);
-  border-color: var(--brand);
+  color: var(--accent);
   text-decoration: none;
 }
 
-/* 分类卡片网格 */
+.more-arrow {
+  display: inline-block;
+  transition: transform 0.15s ease;
+}
+
+.more:hover .more-arrow {
+  transform: translateX(2px);
+}
+
+/* 一行 2 篇，排满整行 */
 .card-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 40px 24px;
 }
 
 .mini-card {
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: transparent;
   cursor: pointer;
-  transition: transform 0.15s, box-shadow 0.15s, border-color 0.15s;
 }
 
-.mini-card:hover {
-  transform: translateY(-3px);
-  border-color: var(--brand);
-  box-shadow: var(--shadow), 0 10px 24px rgba(37, 99, 235, 0.14);
+.mini-card:hover .mini-title {
+  color: var(--accent);
 }
 
+/* 16:9 封面，直角铺满 */
 .mini-cover-wrap {
-  aspect-ratio: 16 / 10;
+  aspect-ratio: 16 / 9;
   overflow: hidden;
+  border-radius: 10px;
+  background: var(--bg-soft);
 }
 
 .mini-cover {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transition: transform 0.3s ease;
 }
 
-.mini-card:hover .mini-cover {
-  transform: scale(1.05);
+.mini-cover-plain {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-3);
 }
 
 .mini-body {
-  padding: 12px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  padding-top: 12px;
 }
 
 .mini-title {
-  font-size: 14.5px;
-  font-weight: 700;
-  line-height: 1.5;
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.35;
   color: var(--text);
+  margin-bottom: 8px;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  min-height: 43px;
 }
 
+.mini-summary {
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--text-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* 作者 / 时间钉在卡片底部 */
 .mini-meta {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-top: 9px;
+  margin-top: auto;
+  padding-top: 16px;
+  font-family: var(--font-mono);
   font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   color: var(--text-3);
 }
 
 .author {
   display: flex;
   align-items: center;
-  gap: 5px;
-  color: var(--text-2);
+  gap: 6px;
+  font-family: var(--font-mono);
   font-size: 12px;
+  text-transform: uppercase;
+  color: var(--text-2);
   min-width: 0;
 }
 
 .author:hover {
-  color: var(--brand);
+  color: var(--accent);
   text-decoration: none;
 }
 
 .author-avatar {
-  width: 17px;
-  height: 17px;
-  border-radius: 50%;
+  width: 16px;
+  height: 16px;
+  border-radius: 0;
   object-fit: cover;
-  border: 1px solid var(--border);
   flex-shrink: 0;
 }
 
 .author-fallback {
-  background: var(--brand);
-  color: var(--btn-text);
-  font-weight: 700;
-  font-size: 9px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 9px;
+}
+
+@media (max-width: 860px) {
+  .headline-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+    margin-bottom: 48px;
+  }
+
+  .secondary-item:first-child {
+    border-top: 1px solid var(--border);
+  }
+
+  .recent-docs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .sections {
+    gap: 48px;
+  }
+
+  .docs-entry,
+  .recent-docs {
+    margin-bottom: 48px;
+  }
+}
+
+@media (max-width: 560px) {
+  .card-grid,
+  .recent-docs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hero-card {
+    min-height: 420px;
+    padding: 20px;
+  }
+
+  .section-title {
+    font-size: 24px;
+  }
+
+  .mini-title {
+    font-size: 18px;
+  }
 }
 </style>

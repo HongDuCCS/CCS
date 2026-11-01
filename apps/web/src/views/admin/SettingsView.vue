@@ -5,6 +5,7 @@ import { useAuthStore } from '@/stores/auth'
 import type { ContactItem } from '@/utils/contact'
 import { parseContacts, serializeContacts } from '@/utils/contact'
 import Icon from '@/components/Icon.vue'
+import { generateAvatar } from '@/utils/avatar'
 
 const auth = useAuthStore()
 
@@ -197,7 +198,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onPwdKeydown))
 </script>
 
 <template>
-  <div class="container">
+  <div class="container tool-page">
     <div class="page-head">
       <h1 class="page-title">账号设置</h1>
       <router-link :to="`/user/${auth.user?.username}`" class="back-link">
@@ -249,8 +250,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onPwdKeydown))
           <!-- 头像 -->
           <div class="field-row avatar-row">
             <span class="field-label">头像</span>
-            <img v-if="avatar" :src="avatar" class="avatar-preview" alt="头像预览" loading="lazy" decoding="async" />
-            <span v-else class="avatar-preview avatar-fallback">{{ nickname.slice(0, 1) || '?' }}</span>
+            <img
+              :src="avatar || generateAvatar(auth.user?.username ?? 'ccs')"
+              class="avatar-preview"
+              alt="头像预览"
+              loading="lazy"
+              decoding="async"
+            />
             <div class="avatar-actions">
               <button class="btn btn-sm" type="button" :disabled="avatarUploading" @click="avatarInput?.click()">
                 {{ avatarUploading ? '上传中…' : avatar ? '更换头像' : '上传头像' }}
@@ -462,18 +468,19 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onPwdKeydown))
 /* ── 布局：左 1/4 导航 + 右 3/4 内容 ── */
 .settings-layout {
   display: grid;
-  grid-template-columns: 1fr 3fr;
-  gap: 20px;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 40px;
   align-items: start;
 }
 
 .side-nav {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 12px;
+  gap: 0;
+  padding: 0 20px 0 0;
   position: sticky;
   top: 66px;
+  border-right: 1px solid var(--border);
 }
 
 .nav-item {
@@ -481,28 +488,30 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onPwdKeydown))
   align-items: center;
   gap: 9px;
   width: 100%;
-  padding: 10px 14px;
+  padding: 9px 0;
   border: none;
+  border-bottom: 1px solid var(--border);
   background: none;
-  border-radius: 8px;
-  font-size: 14px;
+  border-radius: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
   font-weight: 500;
-  font-family: inherit;
   color: var(--text-2);
   cursor: pointer;
   text-align: left;
-  transition: all 0.15s;
 }
 
 .nav-item:hover {
-  background: var(--bg-soft);
-  color: var(--text);
+  background: transparent;
+  color: var(--accent);
 }
 
 .nav-item.active {
-  background: var(--brand);
-  color: #fff;
-  font-weight: 600;
+  background: transparent;
+  color: var(--accent);
+  font-weight: 700;
+  box-shadow: inset 2px 0 0 var(--accent);
+  padding-left: 10px;
 }
 
 .settings-main {
@@ -510,13 +519,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onPwdKeydown))
 }
 
 .settings-main .card {
-  padding: 24px 26px;
+  padding: 18px 0 0;
 }
 
 .sec-title {
-  font-size: 16px;
-  font-weight: 700;
+  font-size: 18px;
+  font-weight: 800;
   margin-bottom: 18px;
+  color: var(--text);
 }
 
 /* ── 字段行：标签 + 禁用输入框 + 修改/确定 ── */
@@ -531,9 +541,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onPwdKeydown))
 .field-label {
   width: 70px;
   flex-shrink: 0;
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text-3);
 }
 
 .field-row .input {
@@ -686,4 +698,16 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onPwdKeydown))
   gap: 10px;
   margin-top: 4px;
 }
+
+/* ── 统一工具页风格 ── */
+.avatar-preview {
+  border-radius: 0;
+  border: none;
+}
+
+.side-nav {
+  padding: 0;
+  border-right: 1px solid var(--border);
+}
+
 </style>

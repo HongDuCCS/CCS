@@ -114,7 +114,7 @@ function confirmLeave(): void {
 </script>
 
 <template>
-  <div class="container narrow">
+  <div class="container narrow tool-page">
     <div class="page-head">
       <h1 class="page-title">{{ isEdit ? '编辑文章' : '写文章' }}</h1>
       <router-link to="/articles" class="back-link">← 返回文章管理</router-link>
@@ -192,7 +192,7 @@ function confirmLeave(): void {
     <!-- 取消确认弹窗 -->
     <teleport to="body">
       <transition name="modal">
-        <div v-if="showCancel" class="del-mask" @click.self="showCancel = false">
+        <div v-if="showCancel" class="del-mask" data-lenis-prevent @click.self="showCancel = false">
           <div class="del-modal">
             <h3 class="del-title">确定要取消编辑吗？</h3>
             <p class="del-warn">未保存的内容将会丢失，确定要离开吗？</p>
