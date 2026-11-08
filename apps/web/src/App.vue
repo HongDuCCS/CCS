@@ -11,6 +11,7 @@ import Icon from '@/components/Icon.vue'
 import { CATEGORY_LABELS } from '@/types'
 import { scrollToTop } from '@/utils/scroll'
 import { generateAvatar } from '@/utils/avatar'
+import { getTabId, sendOfflineBeacon } from '@/utils/presence'
 
 const route = useRoute()
 const auth = useAuthStore()
@@ -60,6 +61,65 @@ watch(
   () => fetchUnread(),
 )
 
+// ── 在线状态：每个标签页独立心跳；只要标签页没关就一直上报 ──
+const presenceTabId = getTabId()
+let presenceTimer: ReturnType<typeof setInterval> | null = null
+let lastPresenceTs = 0
+
+async function sendPresenceHeartbeat() {
+  if (!auth.isLoggedIn) return
+  try {
+    const data = await api.post<{ ts?: number }>('/api/presence/heartbeat', {
+      tabId: presenceTabId,
+    })
+    if (typeof data?.ts === 'number') {
+      lastPresenceTs = Math.max(lastPresenceTs, data.ts)
+    }
+  } catch {
+    /* 网络抖动忽略，下一轮再试 */
+  }
+}
+
+function startPresence() {
+  if (!auth.isLoggedIn || presenceTimer) return
+  void sendPresenceHeartbeat()
+  presenceTimer = setInterval(() => void sendPresenceHeartbeat(), 30_000)
+}
+
+function stopPresence() {
+  if (presenceTimer) clearInterval(presenceTimer)
+  presenceTimer = null
+  lastPresenceTs = 0
+}
+
+watch(
+  () => auth.isLoggedIn,
+  (loggedIn) => {
+    if (loggedIn) startPresence()
+    else stopPresence()
+  },
+  { immediate: true },
+)
+
+// 后台标签页也要保持在线，所以隐藏时不停止心跳；回到前台补一次即可
+function onPresenceVisibility() {
+  if (document.visibilityState === 'visible' && auth.isLoggedIn) {
+    void sendPresenceHeartbeat()
+  }
+}
+
+function onPresencePageHide(e: PageTransitionEvent) {
+  if (!e.persisted && auth.isLoggedIn) {
+    sendOfflineBeacon(presenceTabId, lastPresenceTs)
+  }
+}
+
+function onPresencePageShow(e: PageTransitionEvent) {
+  if (e.persisted && auth.isLoggedIn) {
+    void sendPresenceHeartbeat()
+  }
+}
+
 const CATEGORY_ICONS: Record<string, string> = {
   news: 'news',
   project: 'rocket',
@@ -84,6 +144,8 @@ let clockTimer: ReturnType<typeof setInterval> | null = null
 
 async function handleLogout() {
   userMenuOpen.value = false
+  stopPresence()
+  await api.post('/api/presence/offline-all').catch(() => {})
   await auth.logout()
   router.push('/')
 }
@@ -161,14 +223,21 @@ onMounted(() => {
   window.addEventListener('keydown', onKeydown)
   document.addEventListener('click', onDocClick)
   window.addEventListener('scroll', onPageScroll, { passive: true })
+  document.addEventListener('visibilitychange', onPresenceVisibility)
+  window.addEventListener('pagehide', onPresencePageHide)
+  window.addEventListener('pageshow', onPresencePageShow)
   clockTimer = setInterval(() => (now.value = new Date()), 1000)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
   document.removeEventListener('click', onDocClick)
   window.removeEventListener('scroll', onPageScroll)
+  document.removeEventListener('visibilitychange', onPresenceVisibility)
+  window.removeEventListener('pagehide', onPresencePageHide)
+  window.removeEventListener('pageshow', onPresencePageShow)
   if (clockTimer) clearInterval(clockTimer)
   if (unreadTimer) clearInterval(unreadTimer)
+  stopPresence()
 })
 </script>
 

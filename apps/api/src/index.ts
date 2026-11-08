@@ -100,6 +100,102 @@ app.get('/api/health', (c) => c.json({ ok: true, time: nowIso() }))
 
 app.get('/api/categories', (c) => c.json(CATEGORIES))
 
+// ─────────────────────────── 在线状态 ───────────────────────────
+
+/** 2 分钟内有任意标签页心跳即视为在线 */
+const ONLINE_WINDOW_MS = 2 * 60 * 1000
+/** 用户全部标签页关闭后，保留 online_since 的宽限期（刷新页面不改变排序） */
+const PRESENCE_ANCHOR_GRACE_MS = 2 * 60 * 1000
+
+function normalizeTabId(value: unknown): string {
+  const tabId = String(value ?? '').trim()
+  return /^[A-Za-z0-9_-]{8,64}$/.test(tabId) ? tabId : ''
+}
+
+/** 在线列表（公开）：仍有活跃标签页的正常账号，按本次上线时间正序 */
+app.get('/api/presence/online', async (c) => {
+  const cutoff = Date.now() - ONLINE_WINDOW_MS
+  const { results } = await c.env.DB.prepare(
+    `SELECT u.id, u.username, u.nickname, u.avatar
+     FROM presence_users pu
+     JOIN users u ON u.id = pu.user_id
+     WHERE u.status = 'active'
+       AND EXISTS (
+         SELECT 1 FROM presence_tabs pt
+         WHERE pt.user_id = pu.user_id AND pt.last_seen >= ?
+       )
+     ORDER BY pu.online_since ASC, u.id ASC`,
+  )
+    .bind(cutoff)
+    .all<any>()
+  c.header('Cache-Control', 'no-store')
+  return c.json({ items: results, total: results.length })
+})
+
+/** 心跳（登录用户）：每个标签页每 30 秒调用一次 */
+app.post('/api/presence/heartbeat', requireUser, async (c) => {
+  const user = c.get('user') as SessionUser
+  const body = await c.req.json().catch(() => null)
+  const tabId = normalizeTabId(body?.tabId)
+  if (!tabId) return jsonError('标签页标识无效')
+
+  const now = Date.now()
+  const staleBefore = now - PRESENCE_ANCHOR_GRACE_MS
+
+  await c.env.DB.batch([
+    // 上一次在线已经超过宽限期：清掉旧锚点，这次心跳会重新记录 online_since（排到最后）
+    c.env.DB.prepare(`DELETE FROM presence_users WHERE user_id = ? AND last_seen < ?`).bind(
+      user.id,
+      staleBefore,
+    ),
+    // 已有锚点则只刷新 last_seen，保留 online_since（在线期间位置不动）
+    c.env.DB.prepare(
+      `INSERT INTO presence_users (user_id, online_since, last_seen)
+       VALUES (?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET last_seen = excluded.last_seen`,
+    ).bind(user.id, now, now),
+    // 当前标签页存活
+    c.env.DB.prepare(
+      `INSERT INTO presence_tabs (user_id, tab_id, last_seen)
+       VALUES (?, ?, ?)
+       ON CONFLICT(user_id, tab_id) DO UPDATE SET last_seen = excluded.last_seen`,
+    ).bind(user.id, tabId, now),
+  ])
+
+  return c.json({ ok: true, ts: now })
+})
+
+/** 标签页关闭（登录用户）：只删自己的 tab 行，用户是否离线由“是否还有 tab”决定 */
+app.post('/api/presence/offline', requireUser, async (c) => {
+  const user = c.get('user') as SessionUser
+  const body = await c.req.json().catch(() => null)
+  const tabId = normalizeTabId(body?.tabId)
+  if (!tabId) return jsonError('标签页标识无效')
+
+  // 带上最后一次心跳的服务端时间戳：如果之后又发生了新心跳（例如刷新页面），
+  // last_seen 会更大，这条离线信标就不会误删新标签页。
+  const ts = Number(body?.ts ?? 0)
+  if (!Number.isFinite(ts) || ts <= 0) return c.json({ ok: true })
+
+  await c.env.DB.prepare(
+    `DELETE FROM presence_tabs WHERE user_id = ? AND tab_id = ? AND last_seen <= ?`,
+  )
+    .bind(user.id, tabId, ts)
+    .run()
+
+  return c.json({ ok: true })
+})
+
+/** 退出登录：清掉该用户全部标签页与排序锚点 */
+app.post('/api/presence/offline-all', requireUser, async (c) => {
+  const user = c.get('user') as SessionUser
+  await c.env.DB.batch([
+    c.env.DB.prepare(`DELETE FROM presence_tabs WHERE user_id = ?`).bind(user.id),
+    c.env.DB.prepare(`DELETE FROM presence_users WHERE user_id = ?`).bind(user.id),
+  ])
+  return c.json({ ok: true })
+})
+
 // ─────────────────────────── 公开：用户 ───────────────────────────
 
 /** 搜索用户（按用户名/昵称模糊匹配，仅正常账号） */
@@ -1685,6 +1781,8 @@ async function cleanup(env: Env) {
   const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString()
   // 30 天前
   const thirtyDaysAgo = new Date(Date.now() - 30 * 86_400_000).toISOString()
+  // 在线状态：7 天前的 tab / 锚点都是死数据
+  const presenceCutoff = Date.now() - 7 * 86_400_000
 
   // 1. 过期会话
   await env.DB.prepare(`DELETE FROM sessions WHERE expires_at < ?`).bind(now.toISOString()).run()
@@ -1699,6 +1797,13 @@ async function cleanup(env: Env) {
     `DELETE FROM notifications WHERE read_at IS NOT NULL AND created_at < ?`,
   )
     .bind(midnight)
+    .run()
+  // 4. 过期的在线标签页与排序锚点
+  await env.DB.prepare(`DELETE FROM presence_tabs WHERE last_seen < ?`)
+    .bind(presenceCutoff)
+    .run()
+  await env.DB.prepare(`DELETE FROM presence_users WHERE last_seen < ?`)
+    .bind(presenceCutoff)
     .run()
 }
 

@@ -31,6 +31,14 @@ export interface UserSearchItem {
   signature: string
 }
 
+/** 首页右侧在线列表项 */
+export interface OnlineUser {
+  id: number
+  username: string
+  nickname: string
+  avatar?: string | null
+}
+
 export interface Article {
   id: number
   title: string

@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '@/api'
-import type { ArticleListItem } from '@/types'
+import type { ArticleListItem, OnlineUser } from '@/types'
 import { CATEGORY_LABELS } from '@/types'
 import Icon from '@/components/Icon.vue'
 import GradualBlur from '@/components/GradualBlur.vue'
+import OnlineRail from '@/components/OnlineRail.vue'
 import { generateAvatar } from '@/utils/avatar'
 
 const router = useRouter()
@@ -34,6 +35,11 @@ interface DocItem {
 }
 const recentDocs = ref<DocItem[]>([])
 
+// 首页右侧在线列表（仅首页展示；全站心跳在 App.vue 里）
+const onlineUsers = ref<OnlineUser[]>([])
+const onlineTotal = ref(0)
+const onlineLoaded = ref(false)
+
 const headline = computed(() => latest.value[0] ?? null)
 const secondary = computed(() => latest.value.slice(1, 4))
 
@@ -48,7 +54,32 @@ async function loadSection(key: string) {
   }
 }
 
+let onlineTimer: ReturnType<typeof setInterval> | null = null
+
+async function loadOnline() {
+  // 首页隐藏时不必刷新右侧列表；回到前台会由 visibilitychange 立即补一次
+  if (document.visibilityState === 'hidden') return
+  try {
+    const data = await api.get<{ items?: OnlineUser[]; total?: number }>('/api/presence/online')
+    const items = Array.isArray(data?.items) ? data.items : []
+    onlineUsers.value = items
+    onlineTotal.value = typeof data?.total === 'number' ? data.total : items.length
+  } catch {
+    /* 保留上一次列表；首次失败时显示空状态 */
+  } finally {
+    onlineLoaded.value = true
+  }
+}
+
+function onOnlineVisibility() {
+  if (document.visibilityState === 'visible') void loadOnline()
+}
+
 onMounted(async () => {
+  void loadOnline()
+  onlineTimer = setInterval(() => void loadOnline(), 30_000)
+  document.addEventListener('visibilitychange', onOnlineVisibility)
+
   await Promise.all([
     api
       .get<{ items: ArticleListItem[] }>('/api/articles?pageSize=5')
@@ -63,6 +94,12 @@ onMounted(async () => {
   latestLoading.value = false
 })
 
+onBeforeUnmount(() => {
+  if (onlineTimer) clearInterval(onlineTimer)
+  onlineTimer = null
+  document.removeEventListener('visibilitychange', onOnlineVisibility)
+})
+
 function go(a: ArticleListItem) {
   router.push(`/article/${a.id}`)
 }
@@ -74,7 +111,8 @@ function fmtDate(iso: string | null) {
 </script>
 
 <template>
-  <div class="container home">
+  <div class="home-page">
+    <div class="container home">
     <!-- 头条区：左右两栏等高的 CSS Grid -->
     <div v-if="headline" class="headline-grid" :class="{ solo: !secondary.length }">
       <!-- 主头条：图片铺满 + 纯黑遮罩 + 上下分离的 Flex 排版 -->
@@ -225,10 +263,38 @@ function fmtDate(iso: string | null) {
       curve="bezier"
       :exponential="true"
     />
+    </div>
+
+    <aside class="home-online-slot" aria-label="在线成员">
+      <OnlineRail :users="onlineUsers" :total="onlineTotal" :loaded="onlineLoaded" />
+    </aside>
   </div>
 </template>
 
 <style scoped>
+.home-page {
+  position: relative;
+}
+
+/* 首页右侧在线栏：位于内容右边缘与浏览器右边缘之间。
+   64px = 48px 框 + 4px 间距 + 12px 竖标签；
+   1280px 时两侧各约 18px，更宽时最多离内容 32px。 */
+.home-online-slot {
+  position: absolute;
+  top: 10px;
+  bottom: 0;
+  left: calc(50% + 540px + clamp(8px, calc(25% - 302px), 32px));
+  width: 64px;
+  z-index: 10;
+  pointer-events: none;
+}
+
+@media (max-width: 1279px) {
+  .home-online-slot {
+    display: none;
+  }
+}
+
 /* ── 页面与统一节奏：区块之间 64px ── */
 .home {
   padding-top: 10px;
