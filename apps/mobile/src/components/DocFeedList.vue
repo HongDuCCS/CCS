@@ -23,13 +23,19 @@ const finished = ref(false)
 const loading = ref(false)
 const refreshing = ref(false)
 const error = ref('')
+const loadError = ref(false)
 
-async function fetchPage(p: number, reset: boolean) {
+let requestSeq = 0
+let loadingSeq = 0
+
+async function fetchPage(p: number, reset: boolean, seq: number) {
+  const author = props.author
   // 指定作者：后端 author 分支一次返回该用户全部文档（不分页）
-  if (props.author) {
+  if (author) {
     const data = await api.get<{ items: DocListItem[] }>(
-      `/api/docs?author=${encodeURIComponent(props.author)}`,
+      `/api/docs?author=${encodeURIComponent(author)}`,
     )
+    if (seq !== requestSeq) return
     items.value = reset ? data.items : [...items.value, ...data.items]
     total.value = data.items.length
     finished.value = true
@@ -38,6 +44,7 @@ async function fetchPage(p: number, reset: boolean) {
   }
   const params = new URLSearchParams({ feed: '1', page: String(p), pageSize: String(PAGE_SIZE) })
   const data = await api.get<{ items: DocListItem[]; total: number }>(`/api/docs?${params.toString()}`)
+  if (seq !== requestSeq) return
   if (reset) {
     items.value = []
     total.value = data.total ?? 0
@@ -48,34 +55,66 @@ async function fetchPage(p: number, reset: boolean) {
 }
 
 async function load(reset = true) {
+  const seq = ++requestSeq
+  refreshing.value = false
+  loadingSeq = seq
   loading.value = true
   error.value = ''
+  loadError.value = false
+  if (reset) page.value = 1
   try {
-    await fetchPage(1, reset)
+    await fetchPage(1, reset, seq)
   } catch (e) {
-    error.value = (e as Error).message || '加载失败'
+    if (seq === requestSeq) error.value = (e as Error).message || '加载失败'
   } finally {
-    loading.value = false
-    refreshing.value = false
+    if (loadingSeq === seq) {
+      loadingSeq = 0
+      loading.value = false
+    }
   }
 }
 
 async function loadMore() {
-  if (loading.value || finished.value) return
+  if (finished.value || refreshing.value || loadingSeq !== 0) {
+    if (finished.value || refreshing.value) loading.value = false
+    return
+  }
+  const seq = ++requestSeq
+  loadingSeq = seq
   loading.value = true
+  loadError.value = false
   try {
-    await fetchPage(page.value, false)
+    await fetchPage(page.value, false, seq)
   } catch {
-    /* 触底失败静默，继续滚动会重试 */
+    if (seq === requestSeq) loadError.value = true
   } finally {
-    loading.value = false
+    if (loadingSeq === seq) {
+      loadingSeq = 0
+      loading.value = false
+    }
   }
 }
 
 async function refresh() {
   refreshing.value = true
   finished.value = false
-  await load(true)
+  error.value = ''
+  loadError.value = false
+  const seq = ++requestSeq
+  loadingSeq = seq
+  loading.value = true
+  page.value = 1
+  try {
+    await fetchPage(1, true, seq)
+  } catch (e) {
+    if (seq === requestSeq) error.value = (e as Error).message || '刷新失败'
+  } finally {
+    if (loadingSeq === seq) {
+      loadingSeq = 0
+      loading.value = false
+    }
+    if (seq === requestSeq) refreshing.value = false
+  }
 }
 
 defineExpose({ refresh, load })
@@ -84,6 +123,11 @@ watch(
   () => props.author,
   () => {
     finished.value = false
+    items.value = []
+    total.value = 0
+    error.value = ''
+    loadError.value = false
+    page.value = 1
     load(true)
   },
 )
@@ -115,7 +159,14 @@ onMounted(() => load(true))
         <div class="doc-list">
           <DocCard v-for="d in items" :key="d.id" :doc="d" />
         </div>
-        <van-list v-model:loading="loading" :finished="finished" finished-text="— 没有更多了 —" @load="loadMore" />
+        <van-list
+          v-model:loading="loading"
+          v-model:error="loadError"
+          :finished="finished"
+          finished-text="— 没有更多了 —"
+          error-text="加载失败，点击重试"
+          @load="loadMore"
+        />
       </div>
     </van-pull-refresh>
   </div>

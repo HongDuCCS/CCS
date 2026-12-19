@@ -4,7 +4,7 @@ import { useArticleFeed } from '@/composables/useArticleFeed'
 import ArticleCard from '@/components/ArticleCard.vue'
 import PageBar from '@/components/PageBar.vue'
 
-const { items, loading, finished, refreshing, error, loadMore, refresh } = useArticleFeed()
+const { items, loading, finished, refreshing, error, loadError, loadMore, refresh } = useArticleFeed()
 
 const firstLoading = computed(() => loading.value && items.value.length === 0)
 </script>
@@ -43,8 +43,10 @@ const firstLoading = computed(() => loading.value && items.value.length === 0)
           </div>
           <van-list
             v-model:loading="loading"
+            v-model:error="loadError"
             :finished="finished"
             finished-text="— 没有更多了 —"
+            error-text="加载失败，点击重试"
             @load="loadMore"
           />
           <div v-if="!items.length && !loading" class="feed-state">

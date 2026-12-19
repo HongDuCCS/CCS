@@ -23,12 +23,14 @@ export function useArticleFeed(options: ArticleFeedOptions = {}) {
   const refreshing = ref(false) // 下拉刷新中
   const finished = ref(false) // 没有更多了
   const error = ref('')
+  const loadError = ref(false)
   const page = ref(1)
 
   let requestSeq = 0
+  // Vant 触发 load 前会先置 loading=true，故用独立序号判断在途请求
+  let loadingSeq = 0
 
-  async function fetchPage(p: number, reset: boolean) {
-    const seq = ++requestSeq
+  async function fetchPage(p: number, reset: boolean, seq: number) {
     const params = new URLSearchParams({ page: String(p), pageSize: String(pageSize) })
     const category = options.category?.value
     if (category) params.set('category', category)
@@ -50,41 +52,66 @@ export function useArticleFeed(options: ArticleFeedOptions = {}) {
 
   /** 初次加载 / 参数变化重置 */
   async function load() {
-    if (loading.value) return
+    const seq = ++requestSeq
+    refreshing.value = false
+    loadingSeq = seq
     loading.value = true
     error.value = ''
+    loadError.value = false
+    page.value = 1
     try {
-      await fetchPage(1, true)
+      await fetchPage(1, true, seq)
     } catch (e) {
-      error.value = (e as Error).message || '加载失败'
+      if (seq === requestSeq) error.value = (e as Error).message || '加载失败'
     } finally {
-      loading.value = false
+      if (loadingSeq === seq) {
+        loadingSeq = 0
+        loading.value = false
+      }
     }
   }
 
   /** 触底加载更多（van-list onLoad） */
   async function loadMore() {
-    if (loading.value || finished.value) return
+    if (finished.value || refreshing.value || loadingSeq !== 0) {
+      if (finished.value || refreshing.value) loading.value = false
+      return
+    }
+    const seq = ++requestSeq
+    loadingSeq = seq
     loading.value = true
+    loadError.value = false
     try {
-      await fetchPage(page.value, false)
+      await fetchPage(page.value, false, seq)
     } catch {
-      // 触底失败静默，下次滚动自动重试
+      if (seq === requestSeq) loadError.value = true
     } finally {
-      loading.value = false
+      if (loadingSeq === seq) {
+        loadingSeq = 0
+        loading.value = false
+      }
     }
   }
 
   /** 下拉刷新（van-pull-refresh onRefresh） */
   async function refresh() {
     refreshing.value = true
-    requestSeq++ // 丢弃在途请求
+    error.value = ''
+    loadError.value = false
+    const seq = ++requestSeq
+    loadingSeq = seq
+    loading.value = true
+    page.value = 1
     try {
-      await fetchPage(1, true)
+      await fetchPage(1, true, seq)
     } catch (e) {
-      error.value = (e as Error).message || '刷新失败'
+      if (seq === requestSeq) error.value = (e as Error).message || '刷新失败'
     } finally {
-      refreshing.value = false
+      if (loadingSeq === seq) {
+        loadingSeq = 0
+        loading.value = false
+      }
+      if (seq === requestSeq) refreshing.value = false
     }
   }
 
@@ -95,14 +122,19 @@ export function useArticleFeed(options: ArticleFeedOptions = {}) {
   if (watchers.length) {
     watch(watchers, () => {
       requestSeq++
+      loadingSeq = 0
       loading.value = false
+      refreshing.value = false
       finished.value = false
+      error.value = ''
+      loadError.value = false
       items.value = []
+      page.value = 1
       load()
     })
   }
 
   onMounted(load)
 
-  return { items, total, loading, finished, refreshing, error, load, loadMore, refresh }
+  return { items, total, loading, finished, refreshing, error, loadError, load, loadMore, refresh }
 }

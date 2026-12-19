@@ -7,6 +7,7 @@ import { useReadingStore } from '@/stores/reading'
 import { api } from '@/api'
 import SearchDialog from '@/components/SearchDialog.vue'
 import ClickSpark from '@/components/ClickSpark.vue'
+import AppClock from '@/components/AppClock.vue'
 import Icon from '@/components/Icon.vue'
 import { CATEGORY_LABELS } from '@/types'
 import { scrollToTop } from '@/utils/scroll'
@@ -15,13 +16,20 @@ import { getTabId, sendOfflineBeacon } from '@/utils/presence'
 
 const route = useRoute()
 const auth = useAuthStore()
+// 仅路由记录/参数变化时重建视图，query 变化由各页面监听
+const viewKey = computed(() => {
+  const params = Object.entries(route.params)
+    .map(([k, v]) => `${k}=${Array.isArray(v) ? v.join(',') : v}`)
+    .join('&')
+  return `${route.matched[0]?.path ?? route.path}?${params}`
+})
 const theme = useThemeStore()
 const reading = useReadingStore()
 const router = useRouter()
 const searchOpen = ref(false)
 const userMenuOpen = ref(false)
-const now = ref(new Date())
 const unreadCount = ref(0)
+let unreadFetchSeq = 0
 
 theme.init()
 
@@ -32,11 +40,23 @@ const avatarUrl = computed(() => auth.user?.avatar || generateAvatar(auth.user?.
 // ── 消息未读数（登录后轮询） ──
 async function fetchUnread() {
   if (!auth.isLoggedIn) return
+  const seq = ++unreadFetchSeq
   try {
     const data = await api.get<{ count: number }>('/api/notifications/unread-count')
+    if (seq !== unreadFetchSeq) return
     unreadCount.value = data.count
   } catch {
     /* 忽略 */
+  }
+}
+
+function onUnreadChanged(e: Event) {
+  const detail = (e as CustomEvent<{ count?: number } | undefined>).detail
+  unreadFetchSeq++
+  if (typeof detail?.count === 'number') {
+    unreadCount.value = Math.max(0, detail.count)
+  } else {
+    void fetchUnread()
   }
 }
 
@@ -50,6 +70,7 @@ watch(
       unreadTimer = setInterval(fetchUnread, 30_000)
     } else {
       unreadCount.value = 0
+      unreadFetchSeq++
       if (unreadTimer) clearInterval(unreadTimer)
     }
   },
@@ -126,21 +147,6 @@ const CATEGORY_ICONS: Record<string, string> = {
   knowledge: 'book',
   event: 'calendar',
 }
-
-// 报头中央时钟（实时到秒）
-const clockText = computed(() => {
-  const d = now.value
-  const date = d.toLocaleDateString('zh-CN', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-    weekday: 'long',
-  })
-  const time = d.toLocaleTimeString('zh-CN', { hour12: false })
-  return `${date} ${time}`
-})
-
-let clockTimer: ReturnType<typeof setInterval> | null = null
 
 async function handleLogout() {
   userMenuOpen.value = false
@@ -226,7 +232,7 @@ onMounted(() => {
   document.addEventListener('visibilitychange', onPresenceVisibility)
   window.addEventListener('pagehide', onPresencePageHide)
   window.addEventListener('pageshow', onPresencePageShow)
-  clockTimer = setInterval(() => (now.value = new Date()), 1000)
+  window.addEventListener('ccs:unread-changed', onUnreadChanged)
 })
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
@@ -235,7 +241,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', onPresenceVisibility)
   window.removeEventListener('pagehide', onPresencePageHide)
   window.removeEventListener('pageshow', onPresencePageShow)
-  if (clockTimer) clearInterval(clockTimer)
+  window.removeEventListener('ccs:unread-changed', onUnreadChanged)
   if (unreadTimer) clearInterval(unreadTimer)
   stopPresence()
 })
@@ -252,7 +258,7 @@ onBeforeUnmount(() => {
         </router-link>
 
         <div class="masthead-right">
-          <span class="masthead-clock">{{ clockText }}</span>
+          <AppClock />
           <button ref="searchBtn" class="fake-search" type="button" title="搜索（Ctrl+K）" @click="openSearch">
             <Icon name="search" :size="16" class="fake-search-icon" />
             <span class="fake-search-text">搜索文章、用户…</span>
@@ -450,7 +456,7 @@ onBeforeUnmount(() => {
     >
       <router-view v-slot="{ Component }">
         <transition name="page" mode="out-in">
-          <component :is="Component" />
+          <component :is="Component" :key="viewKey" />
         </transition>
       </router-view>
     </ClickSpark>

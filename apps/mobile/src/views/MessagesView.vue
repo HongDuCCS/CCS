@@ -19,11 +19,15 @@ async function load() {
   try {
     const data = await api.get<{ items: NotificationItem[] }>('/api/notifications')
     items.value = data.items
-    // 进入消息页视为全部已读（本地同步标记，未读点立即消失）
-    await api.post('/api/notifications/read-all').catch(() => {})
-    const readAt = new Date().toISOString()
-    items.value = items.value.map((n) => (n.read_at ? n : { ...n, read_at: readAt }))
-    error.value = ''
+    try {
+      await api.post('/api/notifications/read-all')
+      const readAt = new Date().toISOString()
+      items.value = items.value.map((n) => (n.read_at ? n : { ...n, read_at: readAt }))
+      window.dispatchEvent(new CustomEvent('ccs:unread-changed', { detail: { count: 0 } }))
+      error.value = ''
+    } catch (e) {
+      error.value = (e as Error).message
+    }
   } catch (e) {
     error.value = (e as Error).message
   } finally {

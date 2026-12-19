@@ -28,15 +28,20 @@ type AppEnv = {
 
 const app = new Hono<AppEnv>()
 
-app.use(
-  '*',
-  cors({
-    origin: ['http://localhost:5173', 'http://127.0.0.1:5173'],
-    credentials: true,
-    allowHeaders: ['Content-Type', 'Authorization'],
-    allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  }),
-)
+const devCors = cors({
+  origin: ['http://localhost:5173', 'http://127.0.0.1:5173'],
+  credentials: true,
+  allowHeaders: ['Content-Type', 'Authorization'],
+  allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+})
+
+app.use('*', (c, next) => (c.env.ENVIRONMENT === 'production' ? next() : devCors(c, next)))
+
+app.use('*', async (c, next) => {
+  await next()
+  c.header('X-Content-Type-Options', 'nosniff')
+  c.header('Referrer-Policy', 'strict-origin-when-cross-origin')
+})
 
 // ─────────────────────────── 通用工具 ───────────────────────────
 
@@ -60,6 +65,64 @@ function jsonError(message: string, status: number = 400) {
     status,
     headers: { 'Content-Type': 'application/json' },
   })
+}
+
+const IMAGE_MIME_EXT: Record<string, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
+  'image/avif': 'avif',
+}
+
+function matchesAscii(bytes: Uint8Array, start: number, text: string): boolean {
+  if (bytes.length < start + text.length) return false
+  for (let i = 0; i < text.length; i++) {
+    if (bytes[start + i] !== text.charCodeAt(i)) return false
+  }
+  return true
+}
+
+function detectImageType(bytes: Uint8Array): string | null {
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    matchesAscii(bytes, 1, 'PNG') &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    return 'image/png'
+  }
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return 'image/jpeg'
+  }
+  if (matchesAscii(bytes, 0, 'GIF87a') || matchesAscii(bytes, 0, 'GIF89a')) return 'image/gif'
+  if (matchesAscii(bytes, 0, 'RIFF') && matchesAscii(bytes, 8, 'WEBP')) return 'image/webp'
+  if (matchesAscii(bytes, 4, 'ftyp')) {
+    if (matchesAscii(bytes, 8, 'avif') || matchesAscii(bytes, 8, 'avis')) return 'image/avif'
+    const boxSize =
+      bytes.length >= 4 ? ((bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]) >>> 0 : 0
+    const limit = Math.min(bytes.length, boxSize > 0 ? boxSize : bytes.length)
+    for (let i = 16; i + 4 <= limit; i += 4) {
+      if (matchesAscii(bytes, i, 'avif') || matchesAscii(bytes, i, 'avis')) return 'image/avif'
+    }
+  }
+  return null
+}
+
+function imageHeaders(type: string): Record<string, string> {
+  const safe = type in IMAGE_MIME_EXT
+  return {
+    // 旧的非栅格图片降级为附件下载，避免同源脚本执行
+    'Content-Type': safe ? type : 'application/octet-stream',
+    'Cache-Control': 'public, max-age=31536000, immutable',
+    'X-Content-Type-Options': 'nosniff',
+    ...(safe
+      ? {}
+      : { 'Content-Disposition': 'attachment', 'Content-Security-Policy': "default-src 'none'; sandbox" }),
+  }
 }
 
 async function getUserBySession(c: Context<AppEnv>): Promise<SessionUser | null> {
@@ -268,21 +331,21 @@ app.post('/api/upload', requireUser, async (c: Context<AppEnv>) => {
     arrayBuffer(): Promise<ArrayBuffer>
   }
   if (file.size > MAX_IMAGE_SIZE) return jsonError('图片不能超过 5MB')
-  if (!file.type.startsWith('image/')) return jsonError('只支持上传图片文件')
+  if (file.size === 0) return jsonError('图片文件为空')
 
-  const ext = (file.name.split('.').pop() ?? 'png')
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, '')
-    .slice(0, 8) || 'png'
+  const data = await file.arrayBuffer()
+  const mime = detectImageType(new Uint8Array(data))
+  if (!mime) return jsonError('只支持 PNG、JPEG、GIF、WebP、AVIF 图片')
+
+  const ext = IMAGE_MIME_EXT[mime]
   const key = `uploads/${new Date().getFullYear()}/${new Date().getMonth() + 1}/${randomHex(16)}.${ext}`
 
   // 图片存储：优先 R2（需激活），失败或未配置时自动降级存 D1（免费 5GB，无需激活）
-  const data = await file.arrayBuffer()
   let stored = false
   if (c.env.IMAGES) {
     try {
       await c.env.IMAGES.put(key, data, {
-        httpMetadata: { contentType: file.type },
+        httpMetadata: { contentType: mime },
       })
       stored = true
     } catch {
@@ -291,7 +354,7 @@ app.post('/api/upload', requireUser, async (c: Context<AppEnv>) => {
   }
   if (!stored) {
     await c.env.DB.prepare(`INSERT INTO images (key, data, type) VALUES (?, ?, ?)`)
-      .bind(key, data, file.type)
+      .bind(key, data, mime)
       .run()
   }
   // 返回相对路径：图片跟随当前站点域名解析（线上 Pages / 本地 dev 均可用）
@@ -313,10 +376,7 @@ app.get('/images/*', async (c) => {
   }
   if (obj) {
     return new Response(obj.body, {
-      headers: {
-        'Content-Type': obj.httpMetadata?.contentType ?? 'image/png',
-        'Cache-Control': 'public, max-age=31536000, immutable',
-      },
+      headers: imageHeaders(obj.httpMetadata?.contentType ?? 'image/png'),
     })
   }
 
@@ -331,17 +391,15 @@ app.get('/images/*', async (c) => {
   if (row.data instanceof ArrayBuffer) {
     data = row.data
   } else if (ArrayBuffer.isView(row.data)) {
-    data = (row.data as ArrayBufferView).buffer
+    const view = row.data as ArrayBufferView
+    data = view.buffer.slice(view.byteOffset, view.byteOffset + view.byteLength) as ArrayBuffer
   } else if (Array.isArray(row.data)) {
     data = new Uint8Array(row.data as number[]).buffer
   } else {
     return jsonError('图片数据异常', 500)
   }
   return new Response(data, {
-    headers: {
-      'Content-Type': row.type ?? 'image/png',
-      'Cache-Control': 'public, max-age=31536000, immutable',
-    },
+    headers: imageHeaders(row.type ?? 'image/png'),
   })
 })
 
@@ -361,7 +419,6 @@ app.post('/api/auth/invite/check', async (c) => {
     .first<any>()
   if (!inv) return jsonError('邀请码无效，请检查后重试', 404)
   if (inv.used_count >= inv.max_uses) {
-    await c.env.DB.prepare(`DELETE FROM invite_codes WHERE code = ?`).bind(code).run()
     return jsonError('邀请码已被用完，请联系管理员获取新的邀请码', 400)
   }
 
@@ -392,8 +449,6 @@ app.get('/api/invites/:code', async (c) => {
 
   const remaining = inv.max_uses - inv.used_count
   if (remaining <= 0) {
-    // 顺手清掉已用完的码
-    await c.env.DB.prepare(`DELETE FROM invite_codes WHERE code = ?`).bind(code).run()
     return jsonError('这份邀请已用完，请向发送人索取新的邀请', 410)
   }
 
@@ -436,7 +491,6 @@ app.post('/api/auth/apply', async (c) => {
       .first<any>()
     if (!inv) return jsonError('邀请码无效', 400)
     if (inv.used_count >= inv.max_uses) {
-      await c.env.DB.prepare(`DELETE FROM invite_codes WHERE code = ?`).bind(inviteCode).run()
       return jsonError('邀请码已被用完，请联系管理员获取新的邀请码', 400)
     }
 
@@ -468,19 +522,35 @@ app.post('/api/auth/apply', async (c) => {
 
     if (await usernameTaken(finalUsername)) return jsonError('该用户名已被使用')
 
-    await c.env.DB.batch([
-      c.env.DB.prepare(
+    const claim = await c.env.DB.prepare(
+      `UPDATE invite_codes SET used_count = used_count + 1 WHERE code = ? AND used_count < max_uses`,
+    )
+      .bind(inviteCode)
+      .run()
+    if (claim.meta.changes !== 1) {
+      return jsonError('邀请码已被用完，请联系管理员获取新的邀请码', 400)
+    }
+
+    try {
+      await c.env.DB.prepare(
         `INSERT INTO users (username, nickname, password_hash, password_salt, role, status)
          VALUES (?, ?, ?, ?, 'member', 'active')`,
-      ).bind(finalUsername, finalNickname, finalHash, finalSalt),
-      c.env.DB.prepare(`UPDATE invite_codes SET used_count = used_count + 1 WHERE code = ?`).bind(
-        inviteCode,
-      ),
-    ])
-    // 次数用完自动删除
-    if (inv.used_count + 1 >= inv.max_uses) {
-      await c.env.DB.prepare(`DELETE FROM invite_codes WHERE code = ?`).bind(inviteCode).run()
+      )
+        .bind(finalUsername, finalNickname, finalHash, finalSalt)
+        .run()
+    } catch (err) {
+      await c.env.DB.prepare(
+        `UPDATE invite_codes SET used_count = CASE WHEN used_count > 0 THEN used_count - 1 ELSE 0 END WHERE code = ?`,
+      )
+        .bind(inviteCode)
+        .run()
+        .catch(() => {})
+      if (err instanceof Error && /unique constraint/i.test(err.message)) {
+        return jsonError('该用户名已被使用')
+      }
+      throw err
     }
+    // 用完的邀请码由定时任务清理，不在注册路径立即删除
     return c.json({ ok: true, invited: true, message: '邀请码注册成功，快去登录吧' }, 201)
   }
 
@@ -494,12 +564,19 @@ app.post('/api/auth/apply', async (c) => {
   if (await usernameTaken(username)) return jsonError('该用户名已被使用')
 
   const { salt, hash } = await hashPassword(password)
-  await c.env.DB.prepare(
-    `INSERT INTO applications (username, nickname, password_hash, password_salt, contact, intro, fields, reason)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-  )
-    .bind(username, nickname, hash, salt, contact, intro, fields, reason)
-    .run()
+  try {
+    await c.env.DB.prepare(
+      `INSERT INTO applications (username, nickname, password_hash, password_salt, contact, intro, fields, reason)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(username, nickname, hash, salt, contact, intro, fields, reason)
+      .run()
+  } catch (err) {
+    if (err instanceof Error && /unique constraint/i.test(err.message)) {
+      return jsonError('该用户名已被使用')
+    }
+    throw err
+  }
 
   return c.json({ ok: true, message: '申请已提交，请等待管理员审核' }, 201)
 })
@@ -699,11 +776,23 @@ app.patch('/api/articles/:id', requireUser, async (c: Context<AppEnv>) => {
   }
   const cover = String(body.cover ?? article.cover).trim().slice(0, 500)
 
-  await c.env.DB.prepare(
-    `UPDATE articles SET title = ?, summary = ?, content = ?, category = ?, cover = ?, updated_at = ? WHERE id = ?`,
-  )
-    .bind(title, summary, content, category, cover, nowIso(), id)
-    .run()
+  // 成员修改时按数据库当前状态原子退回草稿
+  if (user.role !== 'admin') {
+    await c.env.DB.prepare(
+      `UPDATE articles SET title = ?, summary = ?, content = ?, category = ?, cover = ?,
+              status = CASE WHEN status = 'published' THEN 'draft' ELSE status END,
+              published_at = CASE WHEN status = 'published' THEN NULL ELSE published_at END,
+              updated_at = ? WHERE id = ?`,
+    )
+      .bind(title, summary, content, category, cover, nowIso(), id)
+      .run()
+  } else {
+    await c.env.DB.prepare(
+      `UPDATE articles SET title = ?, summary = ?, content = ?, category = ?, cover = ?, updated_at = ? WHERE id = ?`,
+    )
+      .bind(title, summary, content, category, cover, nowIso(), id)
+      .run()
+  }
 
   return c.json({ ok: true })
 })
@@ -778,15 +867,27 @@ app.post('/api/admin/applications/:id/approve', requireAdmin, async (c: Context<
     return jsonError('用户名已被占用，申请已自动拒绝', 409)
   }
 
-  await c.env.DB.batch([
-    c.env.DB.prepare(
-      `INSERT INTO users (username, nickname, password_hash, password_salt, role)
-       VALUES (?, ?, ?, ?, 'member')`,
-    ).bind(app_.username, app_.nickname, app_.password_hash, app_.password_salt),
-    c.env.DB.prepare(
-      `UPDATE applications SET status = 'approved', reviewed_by = ?, reviewed_at = ? WHERE id = ?`,
-    ).bind(admin.id, nowIso(), id),
-  ])
+  try {
+    await c.env.DB.batch([
+      c.env.DB.prepare(
+        `INSERT INTO users (username, nickname, password_hash, password_salt, role)
+         VALUES (?, ?, ?, ?, 'member')`,
+      ).bind(app_.username, app_.nickname, app_.password_hash, app_.password_salt),
+      c.env.DB.prepare(
+        `UPDATE applications SET status = 'approved', reviewed_by = ?, reviewed_at = ? WHERE id = ?`,
+      ).bind(admin.id, nowIso(), id),
+    ])
+  } catch (err) {
+    if (err instanceof Error && /unique constraint/i.test(err.message)) {
+      await c.env.DB.prepare(
+        `UPDATE applications SET status = 'rejected', reviewed_by = ?, reviewed_at = ? WHERE id = ? AND status = 'pending'`,
+      )
+        .bind(admin.id, nowIso(), id)
+        .run()
+      return jsonError('用户名已被占用，申请已自动拒绝', 409)
+    }
+    throw err
+  }
 
   return c.json({ ok: true, message: `已通过 ${app_.nickname} 的申请` })
 })
@@ -1080,9 +1181,17 @@ app.post('/api/auth/change-password', requireUser, async (c: Context<AppEnv>) =>
   if (!ok) return jsonError('原密码错误', 401)
 
   const { salt, hash } = await hashPassword(newPassword)
-  await c.env.DB.prepare(`UPDATE users SET password_hash = ?, password_salt = ? WHERE id = ?`)
-    .bind(hash, salt, user.id)
-    .run()
+  const currentToken = getCookie(c, SESSION_COOKIE)
+  await c.env.DB.batch([
+    c.env.DB.prepare(`UPDATE users SET password_hash = ?, password_salt = ? WHERE id = ?`)
+      .bind(hash, salt, user.id),
+    currentToken
+      ? c.env.DB.prepare(`DELETE FROM sessions WHERE user_id = ? AND token != ?`).bind(
+          user.id,
+          currentToken,
+        )
+      : c.env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(user.id),
+  ])
   return c.json({ ok: true, message: '密码已修改' })
 })
 
@@ -1120,11 +1229,18 @@ app.patch('/api/auth/profile', requireUser, async (c: Context<AppEnv>) => {
     if (dup) return jsonError('该用户名已被其他账号使用')
   }
 
-  await c.env.DB.prepare(
-    `UPDATE users SET nickname = ?, username = ?, avatar = ?, signature = ?, contact = ? WHERE id = ?`,
-  )
-    .bind(nickname, username, avatar, signature, contact, user.id)
-    .run()
+  try {
+    await c.env.DB.prepare(
+      `UPDATE users SET nickname = ?, username = ?, avatar = ?, signature = ?, contact = ? WHERE id = ?`,
+    )
+      .bind(nickname, username, avatar, signature, contact, user.id)
+      .run()
+  } catch (err) {
+    if (err instanceof Error && /unique constraint/i.test(err.message)) {
+      return jsonError('该用户名已被其他账号使用')
+    }
+    throw err
+  }
   return c.json({
     ok: true,
     message: '账号信息已更新',
@@ -1180,13 +1296,12 @@ async function checkDocTitle(
 
 /** 文档列表（公开）
  * - 默认：整棵树（前端按 parent_id 组装；顶层=文档容器 is_folder=1 AND parent_id IS NULL）
- * - ?author=用户名：该用户创建的顶层「文档」（容器）
- * - ?feed=1：按更新时间列出顶层「文档」（容器，分页）；?q= 命中标题/概括或内部文件也返回所属文档
+ * - ?author=用户名：该用户的顶层文档；?feed=1：分页并可按作者过滤；?q= 搜索标题/概括/正文
  */
 app.get('/api/docs', async (c) => {
   const author = (c.req.query('author') ?? '').trim()
   const feed = c.req.query('feed') === '1'
-  if (author) {
+  if (author && !feed) {
     // 某个作者的全部顶层文档（容器）
     const { results } = await c.env.DB.prepare(
       `SELECT d.id, d.parent_id, d.title, d.is_folder, d.author_id, d.created_at, d.updated_at,
@@ -1207,12 +1322,16 @@ app.get('/api/docs', async (c) => {
     const like = `%${q}%`
     let where = `d.is_folder = 1 AND d.parent_id IS NULL`
     const bindTail: unknown[] = []
+    if (author) {
+      where += ` AND u.username = ?`
+      bindTail.push(author)
+    }
     if (q) {
       // 命中的顶层文档：标题/概括命中自身，或正文命中其内部文件
       const hits = await c.env.DB.prepare(
         `WITH RECURSIVE doc_map(id, doc_id) AS (
            SELECT id, id FROM docs WHERE is_folder = 1 AND parent_id IS NULL
-           UNION ALL
+           UNION
            SELECT cc.id, doc_map.doc_id FROM docs cc JOIN doc_map ON cc.parent_id = doc_map.id
          )
          SELECT DISTINCT doc_map.doc_id
@@ -1238,7 +1357,7 @@ app.get('/api/docs', async (c) => {
       .bind(...bindTail, pageSize, (page - 1) * pageSize)
       .all<any>()
     const total = await c.env.DB.prepare(
-      `SELECT COUNT(*) AS n FROM docs d WHERE ${where}`,
+      `SELECT COUNT(*) AS n FROM docs d JOIN users u ON u.id = d.author_id WHERE ${where}`,
     )
       .bind(...bindTail)
       .first<{ n: number }>()
@@ -1272,7 +1391,7 @@ app.get('/api/docs/search', async (c) => {
   const viaFile = await c.env.DB.prepare(
     `WITH RECURSIVE doc_map(id, doc_id) AS (
        SELECT id, id FROM docs WHERE is_folder = 1 AND parent_id IS NULL
-       UNION ALL
+       UNION
        SELECT cc.id, doc_map.doc_id FROM docs cc JOIN doc_map ON cc.parent_id = doc_map.id
      )
      SELECT c.id, c.title, c.summary, c.cover, c.updated_at,
@@ -1359,6 +1478,7 @@ app.post('/api/docs', requireUser, async (c: Context<AppEnv>) => {
   if (dup) return jsonError(dup)
 
   const content = isFolder ? '' : String(body.content ?? '')
+  if (content.length > 200_000) return jsonError('文档内容过大')
   const cover = String(body.cover ?? '').trim().slice(0, 500)
   const summary = String(body.summary ?? '').trim().slice(0, 300)
   const r = await c.env.DB.prepare(
@@ -1391,14 +1511,57 @@ app.patch('/api/docs/:id', requireUser, async (c: Context<AppEnv>) => {
 
   const updates: string[] = []
   const params: unknown[] = []
+  let newParentId: number | null | undefined
 
-  // 改名
+  if (body.parent_id !== undefined) {
+    if (doc.is_folder === 1 && doc.parent_id === null && body.parent_id != null) {
+      return jsonError('顶层文档是独立的，不能移入其他文档')
+    }
+    if (body.parent_id == null) {
+      if (doc.is_folder === 0) return jsonError('文件需要放在文档或文件夹内')
+      newParentId = null
+    } else {
+      const targetId = Number(body.parent_id)
+      if (!Number.isInteger(targetId) || targetId <= 0) return jsonError('目标文件夹不存在')
+      if (targetId === id) return jsonError('不能移动到自身')
+      const target = await c.env.DB.prepare(
+        `SELECT id, is_folder, author_id FROM docs WHERE id = ?`,
+      )
+        .bind(targetId)
+        .first<any>()
+      if (!target || target.is_folder !== 1) return jsonError('目标文件夹不存在')
+      if (user.role !== 'admin' && target.author_id !== user.id) {
+        return jsonError('只有目标文档创建者或管理员能移入内容', 403)
+      }
+      const descendant = await c.env.DB.prepare(
+        `WITH RECURSIVE sub(id) AS (
+           SELECT id FROM docs WHERE parent_id = ?
+           UNION
+           SELECT d.id FROM docs d JOIN sub s ON d.parent_id = s.id
+         )
+         SELECT 1 FROM sub WHERE id = ? LIMIT 1`,
+      )
+        .bind(id, targetId)
+        .first()
+      if (descendant) return jsonError('不能把节点移动到自己的子节点中')
+      newParentId = targetId
+    }
+  }
+
   if (body.title !== undefined) {
     const title = String(body.title ?? '').trim()
-    const dup = await checkDocTitle(c.env.DB, title, doc.parent_id, doc.id)
+    const dup = await checkDocTitle(
+      c.env.DB,
+      title,
+      newParentId !== undefined ? newParentId : doc.parent_id,
+      doc.id,
+    )
     if (dup) return jsonError(dup)
     updates.push('title = ?')
     params.push(title)
+  } else if (newParentId !== undefined) {
+    const dup = await checkDocTitle(c.env.DB, doc.title, newParentId, doc.id)
+    if (dup) return jsonError(dup)
   }
   // 改正文（仅文件/内容页；文件夹与顶层文档容器没有正文）
   if (body.content !== undefined && doc.is_folder !== 1) {
@@ -1421,41 +1584,44 @@ app.patch('/api/docs/:id', requireUser, async (c: Context<AppEnv>) => {
     updates.push('summary = ?')
     params.push(summary)
   }
-  // 移动位置：目标为文档/文件夹；文件不可移到最外层；顶层文档不可被移入其他文档
-  if (body.parent_id !== undefined) {
-    if (doc.is_folder === 1 && doc.parent_id === null && body.parent_id != null) {
-      return jsonError('顶层文档是独立的，不能移入其他文档')
-    }
-    let target: any = null
-    if (body.parent_id != null) {
-      target = await c.env.DB.prepare(`SELECT id, is_folder FROM docs WHERE id = ?`)
-        .bind(Number(body.parent_id))
-        .first<any>()
-      if (!target || target.is_folder !== 1) return jsonError('目标文件夹不存在')
-    } else if (doc.is_folder === 0) {
-      return jsonError('文件需要放在文档或文件夹内')
-    }
+  if (newParentId !== undefined) {
     updates.push('parent_id = ?')
-    params.push(target ? target.id : null)
+    params.push(newParentId)
   }
 
   if (!updates.length) return jsonError('没有需要更新的内容')
-  updates.push(`updated_at = '${nowIso()}'`)
-  await c.env.DB.prepare(`UPDATE docs SET ${updates.join(', ')} WHERE id = ?`)
-    .bind(...params, id)
-    .run()
+  const updatedAt = nowIso()
+  updates.push('updated_at = ?')
+  params.push(updatedAt)
+  // 成环校验与更新放在同一条 SQL 中，避免并发移动成环
+  const updateSql =
+    newParentId != null
+      ? `WITH RECURSIVE sub(id) AS (
+           SELECT id FROM docs WHERE id = ?
+           UNION
+           SELECT d.id FROM docs d JOIN sub s ON d.parent_id = s.id
+         )
+         UPDATE docs SET ${updates.join(', ')}
+         WHERE id = ? AND NOT EXISTS (SELECT 1 FROM sub WHERE id = ?)`
+      : `UPDATE docs SET ${updates.join(', ')} WHERE id = ?`
+  const updateBind =
+    newParentId != null ? [id, ...params, id, newParentId] : [...params, id]
+  const updateResult = await c.env.DB.prepare(updateSql).bind(...updateBind).run()
+  if (newParentId != null && updateResult.meta.changes === 0) {
+    return jsonError('不能把节点移动到自己的子节点中')
+  }
 
-  // 内容变化时联动刷新所有祖先（文件夹/顶层文档）的更新时间，让文档卡片排序正确
-  if (doc.parent_id != null) {
+  const parentIds = [doc.parent_id, newParentId].filter((p): p is number => p != null)
+  if (parentIds.length) {
     await c.env.DB.prepare(
       `WITH RECURSIVE up(id) AS (
-         SELECT d.parent_id FROM docs d WHERE d.id = ?
-         UNION ALL
+         SELECT id FROM docs WHERE id IN (${parentIds.map(() => '?').join(',')})
+         UNION
          SELECT d.parent_id FROM docs d JOIN up u ON d.id = u.id WHERE d.parent_id IS NOT NULL
        )
        UPDATE docs SET updated_at = ? WHERE id IN (SELECT id FROM up)`,
     )
-      .bind(id, nowIso())
+      .bind(...parentIds, updatedAt)
       .run()
   }
   return c.json({ ok: true })
@@ -1479,7 +1645,7 @@ app.delete('/api/docs/:id', requireUser, async (c: Context<AppEnv>) => {
   const tree = await c.env.DB.prepare(
     `WITH RECURSIVE tree(id) AS (
        SELECT ?
-       UNION ALL
+       UNION
        SELECT d.id FROM docs d JOIN tree t ON d.parent_id = t.id
      )
      SELECT id FROM tree`,
@@ -1494,7 +1660,7 @@ app.delete('/api/docs/:id', requireUser, async (c: Context<AppEnv>) => {
   await c.env.DB.prepare(
     `WITH RECURSIVE tree(id) AS (
        SELECT ?
-       UNION ALL
+       UNION
        SELECT d.id FROM docs d JOIN tree t ON d.parent_id = t.id
      )
      DELETE FROM docs WHERE id IN (SELECT id FROM tree)`,
@@ -1598,7 +1764,7 @@ app.delete('/api/doc-comments/:id', requireUser, async (c: Context<AppEnv>) => {
   await c.env.DB.prepare(
     `WITH RECURSIVE tree(id) AS (
        SELECT ?
-       UNION ALL
+       UNION
        SELECT cc.id FROM doc_comments cc JOIN tree t ON cc.parent_id = t.id
      )
      DELETE FROM doc_comments WHERE id IN (SELECT id FROM tree)`,
@@ -1708,7 +1874,7 @@ app.delete('/api/comments/:id', requireUser, async (c: Context<AppEnv>) => {
   await c.env.DB.prepare(
     `WITH RECURSIVE tree(id) AS (
        SELECT ?
-       UNION ALL
+       UNION
        SELECT cc.id FROM comments cc JOIN tree t ON cc.parent_id = t.id
      )
      DELETE FROM comments WHERE id IN (SELECT id FROM tree)`,
@@ -1798,7 +1964,13 @@ async function cleanup(env: Env) {
   )
     .bind(midnight)
     .run()
-  // 4. 过期的在线标签页与排序锚点
+  // 4. 已用完超过 30 天的邀请码
+  await env.DB.prepare(
+    `DELETE FROM invite_codes WHERE used_count >= max_uses AND created_at < ?`,
+  )
+    .bind(thirtyDaysAgo)
+    .run()
+  // 5. 过期的在线标签页与锚点
   await env.DB.prepare(`DELETE FROM presence_tabs WHERE last_seen < ?`)
     .bind(presenceCutoff)
     .run()

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { api } from '@/api'
 import { CATEGORY_LABELS } from '@/types'
 import { useAuthStore } from '@/stores/auth'
@@ -27,6 +27,12 @@ const form = ref({
   cover: '',
   content: '',
 })
+
+const snapshot = ref('')
+let bypassLeaveGuard = false
+const dirty = computed(
+  () => !loading.value && JSON.stringify(form.value) !== snapshot.value,
+)
 
 const categories = Object.entries(CATEGORY_LABELS)
 
@@ -75,6 +81,7 @@ onMounted(async () => {
       error.value = (e as Error).message
     }
   }
+  snapshot.value = JSON.stringify(form.value)
   loading.value = false
 })
 
@@ -89,14 +96,17 @@ async function save(publish: boolean) {
     error.value = '请填写正文'
     return
   }
+  const submittedSnapshot = JSON.stringify(form.value)
   saving.value = true
   try {
     if (isEdit.value) {
       await api.patch(`/api/articles/${id.value}`, { ...form.value })
+      snapshot.value = submittedSnapshot
       notice.value = '保存成功'
       router.push('/articles')
     } else {
       const res = await api.post<{ message: string }>('/api/articles', { ...form.value })
+      snapshot.value = submittedSnapshot
       notice.value = res.message
       router.push('/articles')
     }
@@ -109,8 +119,25 @@ async function save(publish: boolean) {
 
 function confirmLeave(): void {
   showCancel.value = false
-  router.push('/articles');
+  bypassLeaveGuard = true
+  void router.push('/articles').finally(() => {
+    bypassLeaveGuard = false
+  })
 }
+
+function onBeforeUnload(e: BeforeUnloadEvent) {
+  if (!dirty.value || bypassLeaveGuard) return
+  e.preventDefault()
+  e.returnValue = ''
+}
+
+onMounted(() => window.addEventListener('beforeunload', onBeforeUnload))
+onBeforeUnmount(() => window.removeEventListener('beforeunload', onBeforeUnload))
+
+onBeforeRouteLeave(() => {
+  if (bypassLeaveGuard || !dirty.value) return true
+  return window.confirm('有未保存的修改，确定要离开吗？')
+})
 </script>
 
 <template>
@@ -192,7 +219,7 @@ function confirmLeave(): void {
     <!-- 取消确认弹窗 -->
     <teleport to="body">
       <transition name="modal">
-        <div v-if="showCancel" class="del-mask" data-lenis-prevent @click.self="showCancel = false">
+        <div v-if="showCancel" class="del-mask" @click.self="showCancel = false">
           <div class="del-modal">
             <h3 class="del-title">确定要取消编辑吗？</h3>
             <p class="del-warn">未保存的内容将会丢失，确定要离开吗？</p>

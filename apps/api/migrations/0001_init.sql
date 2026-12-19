@@ -57,7 +57,4 @@ CREATE INDEX IF NOT EXISTS idx_articles_status ON articles(status, created_at);
 CREATE INDEX IF NOT EXISTS idx_applications_status ON applications(status);
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 
--- 默认管理员账号：admin / admin123
--- 密码哈希由 scripts/hash-password.mjs 生成（PBKDF2-SHA256, 100000 轮）
-INSERT OR IGNORE INTO users (username, nickname, password_hash, password_salt, role)
-VALUES ('admin', '管理员', '7a266672f0c9770bbc3a23c4296c472b76a388f866a47a2e75a1369744dcda2b', 'efe4a7ecbdc4ea5add570895de805154', 'admin');
+-- 管理员账号不再由迁移写死：部署后用 scripts/create-admin.mjs 一次性创建（密码不进入仓库）

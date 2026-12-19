@@ -2,6 +2,8 @@ import { defineStore } from 'pinia'
 import { api } from '@/api'
 import type { User } from '@/types'
 
+let fetchMePromise: Promise<void> | null = null
+
 export const useAuthStore = defineStore('auth', {
   state: () => ({
     user: null as User | null,
@@ -13,16 +15,27 @@ export const useAuthStore = defineStore('auth', {
   },
   actions: {
     async fetchMe() {
-      try {
-        const data = await api.get<{ user: User | null }>('/api/auth/me')
-        this.user = data.user
-      } catch (e) {
-        // 只有明确的「未登录/不存在」才清空；弱网等故障保留当前登录态，避免误踢到登录页
-        const status = (e as { status?: number }).status ?? 0
-        if (status === 401 || status === 404) this.user = null
-      } finally {
-        this.loaded = true
-      }
+      if (fetchMePromise) return fetchMePromise
+      fetchMePromise = (async () => {
+        try {
+          const data = await api.get<{ user: User | null }>('/api/auth/me')
+          this.user = data.user
+          this.loaded = true
+        } catch (e) {
+          const status = (e as { status?: number }).status ?? 0
+          if (status === 401 || status === 404) {
+            this.user = null
+            this.loaded = true
+          }
+        } finally {
+          fetchMePromise = null
+        }
+      })()
+      return fetchMePromise
+    },
+    clearSession() {
+      this.user = null
+      this.loaded = true
     },
     async login(username: string, password: string) {
       const data = await api.post<{ user: User }>('/api/auth/login', { username, password })
@@ -31,6 +44,7 @@ export const useAuthStore = defineStore('auth', {
     async logout() {
       await api.post('/api/auth/logout').catch(() => {})
       this.user = null
+      this.loaded = true
     },
     async updateProfile(nickname: string, username: string, avatar = '', signature = '', contact = '') {
       const data = await api.patch<{ user: User }>('/api/auth/profile', {

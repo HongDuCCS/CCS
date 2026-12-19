@@ -11,6 +11,21 @@ export class ApiError extends Error {
   }
 }
 
+type UnauthorizedHandler = () => void
+
+let unauthorizedHandler: UnauthorizedHandler | null = null
+
+export function setUnauthorizedHandler(handler: UnauthorizedHandler | null) {
+  unauthorizedHandler = handler
+}
+
+// 这些接口的 401 不代表会话失效
+const AUTH_401_EXEMPT = new Set(['/api/auth/login', '/api/auth/change-password', '/api/auth/logout'])
+
+function isAuth401Exempt(path: string) {
+  return AUTH_401_EXEMPT.has(path.split('?')[0])
+}
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   let res: Response
   try {
@@ -28,6 +43,12 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const data = await res.json().catch(() => null)
   if (!res.ok) {
     const message = data?.error ?? `请求失败（${res.status}）`
+    if (res.status === 401 && !isAuth401Exempt(path)) {
+      try {
+        unauthorizedHandler?.()
+      } catch {
+      }
+    }
     throw new ApiError(message, res.status)
   }
   return data as T

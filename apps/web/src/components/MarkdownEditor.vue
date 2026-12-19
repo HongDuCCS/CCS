@@ -24,6 +24,49 @@ let processor: any = null
 
 // ── 右键菜单状态 ──
 const ctxMenu = ref<{ visible: boolean; x: number; y: number }>({ visible: false, x: 0, y: 0 })
+const uploadError = ref('')
+
+async function uploadImageFiles(files: File[]) {
+  uploadError.value = ''
+  const uploaded: { url: string; alt: string; title: string }[] = []
+  const failures: string[] = []
+  for (const file of files) {
+    try {
+      const fd = new FormData()
+      fd.append('file', file)
+      const res = await fetch('/api/upload', {
+        method: 'POST',
+        body: fd,
+        credentials: 'include',
+      })
+      const text = await res.text()
+      let data: any = null
+      if (text) {
+        try {
+          data = JSON.parse(text)
+        } catch {
+          data = null
+        }
+      }
+      if (!res.ok) {
+        throw new Error(data?.error ?? `上传失败（${res.status}）`)
+      }
+      if (!data || typeof data.url !== 'string' || !data.url) {
+        throw new Error('上传响应格式异常')
+      }
+      uploaded.push({ url: data.url, alt: file.name, title: file.name })
+    } catch (err) {
+      failures.push(`${file.name}：${(err as Error).message || '上传失败'}`)
+    }
+  }
+  if (failures.length) {
+    uploadError.value =
+      failures.length === files.length
+        ? `图片上传失败：${failures[0]}`
+        : `部分图片上传失败（${failures[0]}）`
+  }
+  return uploaded
+}
 
 // 与详情页共用同一份插件配置（含 viewerEffect：KaTeX/代码高亮）
 const plugins = [
@@ -284,21 +327,7 @@ onMounted(() => {
       // 中文界面，Write 标签显示为「代码」，字数标签显示为「词数」
       locale: { ...zh_Hans, write: '代码', words: '词数' },
       // 图片上传：本地上传（选择文件/拖拽/粘贴均走这里）
-      uploadImages: async (files: File[]) => {
-        const urls: string[] = []
-        for (const file of files) {
-          const fd = new FormData()
-          fd.append('file', file)
-          const res = await fetch('/api/upload', {
-            method: 'POST',
-            body: fd,
-            credentials: 'include',
-          })
-          const data = await res.json()
-          if (res.ok) urls.push(data.url)
-        }
-        return urls
-      },
+      uploadImages: (files: File[]) => uploadImageFiles(files),
     },
   })
   // 订阅 bytemd 的 change 事件（1.22.0 通过 Svelte 事件派发，没有 onChange prop）
@@ -345,7 +374,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="el" class="bytemd-wrap" data-lenis-prevent></div>
+  <div v-if="uploadError" class="md-upload-error" role="alert">
+    <span>{{ uploadError }}</span>
+    <button type="button" title="关闭提示" @click="uploadError = ''">×</button>
+  </div>
+  <div ref="el" class="bytemd-wrap"></div>
 
   <!-- 右键菜单（挂到 body 避免被裁剪） -->
   <Teleport to="body">
@@ -412,6 +445,32 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.md-upload-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--danger);
+  border-radius: 8px;
+  background: var(--danger-bg);
+  color: var(--danger);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.md-upload-error button {
+  border: none;
+  background: none;
+  color: inherit;
+  font-size: 16px;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
 /* ── 编辑区 ── */
 .bytemd-wrap {
   /* 编辑区高度：视口 70% */

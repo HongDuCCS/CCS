@@ -90,7 +90,7 @@ const router = createRouter({
       path: '/write/:id',
       name: 'write-edit',
       component: () => import('@/views/ArticleEditView.vue'),
-      meta: { requiresAuth: true },
+      meta: { requiresAuth: true, tab: false },
     },
     {
       path: '/my-articles',

@@ -47,8 +47,27 @@ interface DocSearchItem {
 const results = ref<(ArticleListItem | UserSearchItem | DocSearchItem)[]>([])
 const searching = ref(false)
 const searched = ref(false)
+const searchError = ref('')
 const activeIndex = ref(0)
 let timer: ReturnType<typeof setTimeout> | null = null
+let searchSeq = 0
+
+function cancelTimer() {
+  if (timer) {
+    clearTimeout(timer)
+    timer = null
+  }
+}
+
+function resetSearchState() {
+  cancelTimer()
+  searchSeq++
+  searching.value = false
+  searched.value = false
+  searchError.value = ''
+  results.value = []
+  activeIndex.value = 0
+}
 
 watch(
   () => props.open,
@@ -56,61 +75,92 @@ watch(
     if (open) {
       q.value = ''
       scope.value = 'article'
-      results.value = []
-      searched.value = false
-      activeIndex.value = 0
+      resetSearchState()
       await nextTick()
       input.value?.focus()
       updateOrigin()
+    } else {
+      resetSearchState()
     }
   },
 )
 
 watch(q, () => {
-  if (timer) clearTimeout(timer)
+  cancelTimer()
   const keyword = q.value.trim()
+  searchSeq++
+  searchError.value = ''
+  results.value = []
+  searched.value = false
+  activeIndex.value = 0
   if (!keyword) {
-    results.value = []
-    searched.value = false
+    searching.value = false
     return
   }
-  timer = setTimeout(() => search(keyword), 250)
+  searching.value = true
+  timer = setTimeout(() => {
+    timer = null
+    void search(keyword)
+  }, 250)
 })
 
 async function search(keyword: string) {
+  const seq = ++searchSeq
+  const currentScope = scope.value
+  const trimmed = keyword.trim()
+  if (!trimmed) {
+    searching.value = false
+    return
+  }
   searching.value = true
+  searchError.value = ''
   try {
-    if (scope.value === 'article') {
+    let items: (ArticleListItem | UserSearchItem | DocSearchItem)[]
+    if (currentScope === 'article') {
       const data = await api.get<{ items: ArticleListItem[] }>(
-        `/api/articles?q=${encodeURIComponent(keyword)}&pageSize=8`,
+        `/api/articles?q=${encodeURIComponent(trimmed)}&pageSize=8`,
       )
-      results.value = data.items
-    } else if (scope.value === 'user') {
+      items = data.items
+    } else if (currentScope === 'user') {
       const data = await api.get<{ items: UserSearchItem[] }>(
-        `/api/users?q=${encodeURIComponent(keyword)}&pageSize=8`,
+        `/api/users?q=${encodeURIComponent(trimmed)}&pageSize=8`,
       )
-      results.value = data.items
+      items = data.items
     } else {
       const data = await api.get<{ items: DocSearchItem[] }>(
-        `/api/docs/search?q=${encodeURIComponent(keyword)}&limit=8`,
+        `/api/docs/search?q=${encodeURIComponent(trimmed)}&limit=8`,
       )
-      results.value = data.items
+      items = data.items
     }
+    if (seq !== searchSeq) return
+    if (q.value.trim() !== trimmed || scope.value !== currentScope) return
+    results.value = items
     activeIndex.value = 0
     searched.value = true
-  } catch {
+  } catch (e) {
+    if (seq !== searchSeq) return
     results.value = []
+    searchError.value = (e as Error).message || '搜索失败，请稍后重试'
+    searched.value = true
   } finally {
-    searching.value = false
+    if (seq === searchSeq) searching.value = false
   }
 }
 
 function switchScope(s: 'article' | 'user' | 'doc') {
+  if (scope.value === s) {
+    input.value?.focus()
+    return
+  }
   scope.value = s
+  cancelTimer()
+  searchSeq++
   results.value = []
   searched.value = false
+  searchError.value = ''
   activeIndex.value = 0
-  if (q.value.trim()) search(q.value.trim())
+  searching.value = false
+  if (q.value.trim()) void search(q.value.trim())
   input.value?.focus()
 }
 
@@ -175,7 +225,7 @@ onMounted(() => input.value?.focus())
 <template>
   <teleport to="body">
     <transition name="mask">
-      <div v-if="open" class="search-mask" data-lenis-prevent @click.self="emit('close')">
+      <div v-if="open" class="search-mask" @click.self="emit('close')">
         <transition name="zoom">
           <div v-if="open" ref="panel" class="search-panel" :style="originStyle">
         <div class="search-input-wrap">
@@ -205,13 +255,16 @@ onMounted(() => input.value?.focus())
           </button>
         </div>
 
-        <div class="search-body" data-lenis-prevent>
+        <div class="search-body">
           <div v-if="searching" class="search-hint"><span class="spinner"></span></div>
           <div v-else-if="!q.trim()" class="search-hint">
             输入关键词搜索{{
               scope === 'article' ? '社区文章' : scope === 'user' ? '社区成员' : '社区文档'
             }}<br />
             <span class="muted" style="font-size: 12px">↑↓ 选择 · Enter 打开 · Esc 关闭</span>
+          </div>
+          <div v-else-if="searchError" class="search-hint">
+            {{ searchError }}
           </div>
           <div v-else-if="searched && !results.length" class="search-hint">
             没有找到相关{{ scope === 'article' ? '文章' : scope === 'user' ? '用户' : '文档' }}

@@ -29,7 +29,13 @@ onMounted(async () => {
     const data = await api.get<{ items: NotificationItem[] }>('/api/notifications')
     items.value = data.items
     // 进入消息页视为已读
-    await api.post('/api/notifications/read-all').catch(() => {})
+    try {
+      await api.post('/api/notifications/read-all')
+      const now = new Date().toISOString()
+      items.value = items.value.map((n) => (n.read_at ? n : { ...n, read_at: now }))
+      window.dispatchEvent(new CustomEvent('ccs:unread-changed', { detail: { count: 0 } }))
+    } catch {
+    }
   } catch (e) {
     error.value = (e as Error).message
   } finally {

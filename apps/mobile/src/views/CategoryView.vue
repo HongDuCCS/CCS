@@ -59,7 +59,7 @@ const category = computed(() => (searchMode.value ? '' : activeKey.value))
 /** 「文档」栏目：展示文档卡片流而不是文章列表 */
 const docsMode = computed(() => !searchMode.value && activeKey.value === 'docs')
 
-const { items, total, loading, finished, refreshing, error, loadMore, refresh } =
+const { items, total, loading, finished, refreshing, error, loadError, loadMore, refresh } =
   useArticleFeed({ category, keyword })
 
 const activeIndex = computed(() => CATS.findIndex((c) => c.key === activeKey.value))
@@ -135,8 +135,10 @@ function clearSearch() {
           </div>
           <van-list
             v-model:loading="loading"
+            v-model:error="loadError"
             :finished="finished"
             finished-text="— 没有更多了 —"
+            error-text="加载失败，点击重试"
             @load="loadMore"
           />
           <div v-if="!items.length && !loading" class="empty-dir">

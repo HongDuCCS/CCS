@@ -270,7 +270,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onPwdKeydown))
           <div class="field-row">
             <span class="field-label">昵称</span>
             <input
-              :ref="(el) => (fieldRefs.nickname = el as any)"
+              :ref="(el) => (fieldRefs.nickname.value = el as any)"
               v-model="nickname"
               class="input"
               :disabled="editingField !== 'nickname'"
@@ -291,7 +291,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onPwdKeydown))
           <div class="field-row">
             <span class="field-label">签名</span>
             <input
-              :ref="(el) => (fieldRefs.signature = el as any)"
+              :ref="(el) => (fieldRefs.signature.value = el as any)"
               v-model="signature"
               class="input"
               :disabled="editingField !== 'signature'"
@@ -324,7 +324,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onPwdKeydown))
           <div class="field-row">
             <span class="field-label">用户名</span>
             <input
-              :ref="(el) => (fieldRefs.username = el as any)"
+              :ref="(el) => (fieldRefs.username.value = el as any)"
               v-model="username"
               class="input"
               :disabled="editingField !== 'username'"

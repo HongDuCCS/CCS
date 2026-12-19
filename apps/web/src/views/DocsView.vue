@@ -65,9 +65,15 @@ const coverBusy = ref(false)
 const feedItems = ref<DocListItem[]>([])
 const feedLoading = ref(false)
 const feedScope = ref<'all' | 'mine'>('all') // 我的 / 全部
-const feedTotal = ref(0)
+const feedTotals = ref<{ all: number; mine: number }>({ all: 0, mine: 0 })
+const feedError = ref('')
+const feedFinished = ref(false)
+const feedTotal = computed(() => feedTotals.value[feedScope.value])
 const feedPage = ref(1)
 const FEED_SIZE = 12
+let feedSeq = 0
+let fileSeq = 0
+let routeSeq = 0
 
 const currentId = computed(() => {
   const p = route.params.id
@@ -145,31 +151,56 @@ const docChildren = computed(() =>
 
 // ── 首页文档流 ──
 async function loadFeed(reset = true) {
-  if (feedLoading.value) return
+  const seq = ++feedSeq
+  const scope = feedScope.value
   if (reset) {
     feedPage.value = 1
     feedItems.value = []
+    feedFinished.value = false
+    feedTotals.value = { ...feedTotals.value, [scope]: 0 }
   }
+  feedError.value = ''
   feedLoading.value = true
+  const page = reset ? 1 : feedPage.value
   try {
-    const q =
-      feedScope.value === 'mine' && auth.user
-        ? `?feed=1&author=${encodeURIComponent(auth.user.username)}&page=${feedPage.value}&pageSize=${FEED_SIZE}`
-        : `?feed=1&page=${feedPage.value}&pageSize=${FEED_SIZE}`
-    const data = await api.get<{ items: DocListItem[]; total: number }>(`/api/docs${q}`)
-    feedItems.value = reset ? data.items : [...feedItems.value, ...data.items]
-    feedTotal.value = data.total
+    const params = new URLSearchParams({ feed: '1' })
+    if (scope === 'mine' && auth.user) params.set('author', auth.user.username)
+    params.set('page', String(page))
+    params.set('pageSize', String(FEED_SIZE))
+    const data = await api.get<{ items: DocListItem[]; total: number }>(
+      `/api/docs?${params.toString()}`,
+    )
+    if (seq !== feedSeq) return
+    if (reset) {
+      feedItems.value = data.items
+    } else {
+      const seen = new Set(feedItems.value.map((d) => d.id))
+      feedItems.value = [...feedItems.value, ...data.items.filter((d) => !seen.has(d.id))]
+    }
+    const total = typeof data.total === 'number' ? data.total : feedItems.value.length
+    feedTotals.value = { ...feedTotals.value, [scope]: total }
+    feedFinished.value =
+      data.items.length === 0 || data.items.length < FEED_SIZE || page * FEED_SIZE >= total
   } catch (e) {
-    error.value = (e as Error).message
+    if (seq !== feedSeq) return
+    if (!reset) feedPage.value = Math.max(1, page - 1)
+    feedError.value = (e as Error).message || '加载文档失败'
   } finally {
-    feedLoading.value = false
+    if (seq === feedSeq) feedLoading.value = false
   }
 }
 
 function switchScope(s: 'all' | 'mine') {
   if (feedScope.value === s) return
+  if (s === 'mine' && !auth.user) return
   feedScope.value = s
   loadFeed(true)
+}
+
+function loadMoreFeed() {
+  if (feedLoading.value || feedFinished.value || feedItems.value.length >= feedTotal.value) return
+  feedPage.value += 1
+  void loadFeed(false)
 }
 
 async function loadTree() {
@@ -194,31 +225,77 @@ function findTopDocId(node: DocNode): number | null {
 }
 
 function clearFile() {
+  fileSeq++
   file.value = null
   editing.value = false
   saveMsg.value = ''
+  editError.value = ''
   tocItems.value = []
   activeToc.value = -1
+  docComments.value = []
+  commentError.value = ''
+  commentsModal.value = false
+  loading.value = false
+}
+
+async function resolveTopDocId(node: DocNode): Promise<number | null> {
+  let cur: DocNode | null = node
+  let guard = 0
+  while (cur && guard++ < 50) {
+    if (cur.parent_id == null) {
+      return cur.is_folder === 1 ? cur.id : null
+    }
+    const parentId: number | null = cur.parent_id
+    let parent: DocNode | null = tree.value.find((n) => n.id === parentId) ?? null
+    if (!parent) {
+      try {
+        const data: { doc: DocDetail | null } = await api.get<{ doc: DocDetail | null }>(
+          `/api/docs/${parentId}`,
+        )
+        parent = data.doc
+      } catch {
+        return null
+      }
+    }
+    cur = parent
+  }
+  return null
 }
 
 async function loadFileDetail(id: number) {
   if (doc.value == null || id == null) return
+  const seq = ++fileSeq
+  const expectedDocId = doc.value.id
   loading.value = true
   error.value = ''
   try {
-    const data = await api.get<{ doc: DocDetail }>(`/api/docs/${id}`)
-    if (!data.doc || data.doc.is_folder === 1) {
+    const data = await api.get<{ doc: DocDetail | null }>(`/api/docs/${id}`)
+    if (seq !== fileSeq) return
+    const target = data.doc
+    if (!target) {
+      error.value = '内容不存在或已被删除'
+      clearFile()
+      return
+    }
+    const topId = await resolveTopDocId(target)
+    if (seq !== fileSeq) return
+    if (topId == null || topId !== expectedDocId) {
+      error.value = '该内容不属于当前文档'
+      clearFile()
+      return
+    }
+    if (target.is_folder === 1) {
       expanded.value.add(id) // 文件夹：只负责展开
       clearFile()
       return
     }
-    file.value = data.doc
-    editContent.value = data.doc.content
+    file.value = target
+    editContent.value = target.content
     editing.value = false
     saveMsg.value = ''
     // 展开祖先（文件夹链）
     const ancestors = new Set<number>()
-    let p = data.doc.parent_id
+    let p = target.parent_id
     let guard = 0
     while (p != null && guard++ < 50) {
       ancestors.add(p)
@@ -227,16 +304,19 @@ async function loadFileDetail(id: number) {
     }
     expanded.value = new Set([...expanded.value, ...ancestors])
     await nextTick()
+    if (seq !== fileSeq) return
     scanToc()
   } catch (e) {
+    if (seq !== fileSeq) return
     error.value = (e as Error).message
     clearFile()
   } finally {
-    loading.value = false
+    if (seq === fileSeq) loading.value = false
   }
 }
 
 async function openRoute() {
+  const seq = ++routeSeq
   const id = currentId.value
   error.value = ''
   clearFile()
@@ -245,7 +325,9 @@ async function openRoute() {
     await loadFeed(true)
     return
   }
+  if (doc.value && doc.value.id !== id) doc.value = null
   if (!tree.value.length) await loadTree()
+  if (seq !== routeSeq) return
 
   // 找到 id 对应节点；树外数据（异常/并发）则沿父链拉取判断
   let node = tree.value.find((n) => n.id === id) ?? null
@@ -255,6 +337,7 @@ async function openRoute() {
     for (let i = 0; i < 6 && nextId != null; i++) {
       try {
         const data: { doc: DocDetail | null } = await api.get<{ doc: DocDetail }>(`/api/docs/${nextId}`)
+        if (seq !== routeSeq) return
         cur = data.doc
         if (!cur) break
         node = tree.value.find((n) => n.id === cur!.id) ?? null
@@ -264,13 +347,15 @@ async function openRoute() {
         break
       }
     }
-    if (!node || !cur) {
-      error.value = '内容不存在或已被删除'
-      router.replace('/docs')
-      return
+    if (seq !== routeSeq) return
+    if (!node) {
+      if (!cur) {
+        error.value = '内容不存在或已被删除'
+        router.replace('/docs')
+        return
+      }
+      node = cur
     }
-    // 树未加载成功时直接用详情充当节点
-    node = cur
   }
 
   if (node.is_folder === 1 && node.parent_id === null) {
@@ -278,18 +363,22 @@ async function openRoute() {
     loading.value = true
     try {
       const data = await api.get<{ doc: DocDetail }>(`/api/docs/${node.id}`)
+      if (seq !== routeSeq) return
       doc.value = data.doc
     } catch (e) {
+      if (seq !== routeSeq) return
       error.value = (e as Error).message
       doc.value = null
       router.replace('/docs')
     } finally {
-      loading.value = false
+      if (seq === routeSeq) loading.value = false
     }
-    if (fileId.value != null) await loadFileDetail(fileId.value)
+    if (seq !== routeSeq) return
+    if (currentId.value === node.id && fileId.value != null) await loadFileDetail(fileId.value)
   } else {
     // 文件 / 内部文件夹：重定向到所属文档
     const cid = findTopDocId(node)
+    if (seq !== routeSeq) return
     if (cid == null) {
       error.value = '这篇内容不属于任何文档'
       router.replace('/docs')
@@ -643,12 +732,21 @@ function canDeleteDocComment(c: DocComment) {
   return !!file.value && auth.user?.username === file.value.author_username
 }
 
+let docCommentsSeq = 0
+
 async function loadDocComments() {
-  if (!file.value) return
+  const fileIdValue = file.value?.id
+  if (!fileIdValue) {
+    docComments.value = []
+    return
+  }
+  const seq = ++docCommentsSeq
   try {
-    const data = await api.get<{ items: DocComment[] }>(`/api/docs/${file.value.id}/comments`)
+    const data = await api.get<{ items: DocComment[] }>(`/api/docs/${fileIdValue}/comments`)
+    if (seq !== docCommentsSeq || file.value?.id !== fileIdValue) return
     docComments.value = data.items
   } catch {
+    if (seq !== docCommentsSeq) return
     docComments.value = []
   }
 }
@@ -670,15 +768,19 @@ async function postDocComment() {
     commentError.value = '评论内容不能为空'
     return
   }
+  const targetFileId = file.value.id
+  const parentId = replyTo.value?.id ?? null
   commenting.value = true
   try {
-    await api.post(`/api/docs/${file.value.id}/comments`, {
+    await api.post(`/api/docs/${targetFileId}/comments`, {
       content,
-      parent_id: replyTo.value?.id ?? null,
+      parent_id: parentId,
     })
-    commentText.value = ''
-    replyTo.value = null
-    await loadDocComments()
+    if (file.value?.id === targetFileId) {
+      commentText.value = ''
+      replyTo.value = null
+      await loadDocComments()
+    }
   } catch (e) {
     commentError.value = (e as Error).message
   } finally {
@@ -732,6 +834,7 @@ watch(
   () => route.query.file,
   async (f) => {
     if (currentId.value == null) return
+    if (!doc.value || doc.value.id !== currentId.value) return
     const fid = f ? Number(f) : null
     if (fid != null && fid > 0) await loadFileDetail(fid)
     else clearFile()
@@ -755,16 +858,27 @@ watch(
   },
 )
 
+watch(
+  () => route.query.mine,
+  (mine) => {
+    if (currentId.value != null) return
+    const next = mine === '1' && auth.isLoggedIn ? 'mine' : 'all'
+    if (feedScope.value !== next) {
+      feedScope.value = next
+      void loadFeed(true)
+    }
+  },
+)
+
 onMounted(async () => {
   loading.value = true
   window.addEventListener('scroll', onTocScroll, { passive: true })
   try {
-    await loadTree()
-    await openRoute()
     if (currentId.value == null && route.query.mine === '1' && auth.isLoggedIn) {
       feedScope.value = 'mine'
-      await loadFeed(true)
     }
+    await loadTree()
+    await openRoute()
   } catch (e) {
     error.value = (e as Error).message
   } finally {
@@ -800,16 +914,25 @@ onBeforeUnmount(() => {
       <!-- 视图切换 -->
       <div class="docs-tabs">
         <button class="docs-tab" :class="{ active: feedScope === 'all' }" @click="switchScope('all')">
-          全部文档（{{ feedTotal }}）
+          全部文档（{{ feedTotals.all }}）
         </button>
         <button v-if="auth.isLoggedIn" class="docs-tab" :class="{ active: feedScope === 'mine' }" @click="switchScope('mine')">
-          我的文档
+          我的文档（{{ feedTotals.mine }}）
         </button>
+      </div>
+
+      <div
+        v-if="feedError"
+        class="alert alert-error"
+        style="margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px"
+      >
+        <span>{{ feedError }}</span>
+        <button class="btn btn-sm" type="button" :disabled="feedLoading" @click="loadFeed(true)">重试</button>
       </div>
 
       <!-- 卡片流 -->
       <div v-if="feedLoading && !feedItems.length" class="loading"><span class="spinner"></span></div>
-      <div v-else-if="!feedItems.length" class="empty docs-home-empty">
+      <div v-else-if="!feedError && !feedItems.length" class="empty docs-home-empty">
         还没有文档，点击上方「新建文档」创建第一篇吧
       </div>
       <div v-else class="doc-grid">
@@ -838,6 +961,19 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </router-link>
+      </div>
+
+      <div v-if="feedItems.length" class="docs-feed-more">
+        <button
+          v-if="!feedFinished && feedItems.length < feedTotal"
+          class="btn btn-sm"
+          type="button"
+          :disabled="feedLoading"
+          @click="loadMoreFeed"
+        >
+          {{ feedLoading ? '加载中…' : '加载更多' }}
+        </button>
+        <span v-else class="muted docs-feed-end">已显示全部 {{ feedTotal }} 篇</span>
       </div>
     </div>
 
@@ -889,7 +1025,7 @@ onBeforeUnmount(() => {
 
       <div class="docs-layout" :class="{ 'has-toc': file && !editing && tocItems.length }">
         <!-- 左：本篇文档内部的文件树 -->
-        <aside class="docs-side" data-lenis-prevent>
+        <aside class="docs-side">
           <div class="docs-side-head">
             <span class="docs-side-title">本篇内容</span>
             <div v-if="canManageDoc" class="docs-create-actions">
@@ -1004,7 +1140,7 @@ onBeforeUnmount(() => {
     <!-- 评论弹窗（针对当前文件） -->
     <teleport to="body">
       <transition name="modal">
-        <div v-if="commentsModal" class="cm-mask" data-lenis-prevent @click.self="commentsModal = false">
+        <div v-if="commentsModal" class="cm-mask" @click.self="commentsModal = false">
           <div class="cm-modal">
             <div class="cm-head">
               <h3>
@@ -1118,7 +1254,7 @@ onBeforeUnmount(() => {
     <!-- 新建弹窗 -->
     <teleport to="body">
       <transition name="modal">
-        <div v-if="createOpen" class="create-mask" data-lenis-prevent @click.self="createOpen = false">
+        <div v-if="createOpen" class="create-mask" @click.self="createOpen = false">
           <div class="create-modal">
             <h3>
               {{ createType === 'doc' ? '新建文档' : createType === 'folder' ? '新建文件夹' : '新建文件' }}
@@ -1172,7 +1308,7 @@ onBeforeUnmount(() => {
     <!-- 文档设置弹窗 -->
     <teleport to="body">
       <transition name="modal">
-        <div v-if="settingOpen" class="create-mask" data-lenis-prevent @click.self="settingOpen = false">
+        <div v-if="settingOpen" class="create-mask" @click.self="settingOpen = false">
           <div class="create-modal">
             <h3>文档设置</h3>
             <p class="muted" style="font-size: 13px; margin: 4px 0 12px">名称、封面与概括会展示在文档卡片上</p>
@@ -1454,6 +1590,18 @@ onBeforeUnmount(() => {
 .docs-home-empty {
   text-align: center;
   padding: 60px 20px;
+}
+
+.docs-feed-more {
+  display: flex;
+  justify-content: center;
+  padding: 36px 0 72px;
+}
+
+.docs-feed-end {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
 }
 
 /* ── 阅读/编辑布局 ── */
@@ -2251,4 +2399,3 @@ onBeforeUnmount(() => {
   margin-bottom: 6px;
 }
 </style>
-

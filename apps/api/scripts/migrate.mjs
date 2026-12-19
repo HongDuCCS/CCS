@@ -6,8 +6,8 @@
 // 强制指定运行时：CCS_RUNNER=wrangler 或 CCS_RUNNER=lopata
 //
 // 0003/0004/0008/0010 为 ALTER TABLE（非幂等），重复执行报“列已存在”时视为已应用并跳过
-import { readdirSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   assertRunnerAvailable,
@@ -16,7 +16,12 @@ import {
   runSync,
 } from './local-runtime.mjs'
 
-const mode = process.argv[2] === 'remote' ? 'remote' : 'local'
+const modeArg = process.argv[2] ?? 'local'
+if (modeArg !== 'local' && modeArg !== 'remote') {
+  console.error('用法: node scripts/migrate.mjs <local|remote>')
+  process.exit(1)
+}
+const mode = modeArg
 
 // lopata 只有本地模拟，线上迁移必须走 wrangler
 const runner = mode === 'remote' ? 'wrangler' : chooseRunner()
@@ -42,16 +47,63 @@ process.stdout.write(
   `\n${describeRunner(runner)}\n迁移目标：${mode === 'local' ? '本地数据库' : '线上数据库'} ccs-db\n`,
 )
 
+function d1Args(filePath) {
+  return runner === 'wrangler'
+    ? ['d1', 'execute', 'ccs-db', mode === 'remote' ? '--remote' : '--local', '--yes', '--file', filePath]
+    : ['d1', 'execute', 'ccs-db', '--file', filePath]
+}
+
+function splitSqlStatements(sql) {
+  const statements = []
+  let current = ''
+  let quote = null
+  let inLineComment = false
+  for (let i = 0; i < sql.length; i++) {
+    const ch = sql[i]
+    const next = sql[i + 1]
+    if (inLineComment) {
+      current += ch
+      if (ch === '\n') inLineComment = false
+      continue
+    }
+    if (quote) {
+      current += ch
+      if (ch === quote) {
+        if (next === quote) {
+          current += next
+          i++
+        } else {
+          quote = null
+        }
+      }
+      continue
+    }
+    if (ch === '-' && next === '-') {
+      inLineComment = true
+      current += ch + next
+      i++
+      continue
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      quote = ch
+      current += ch
+      continue
+    }
+    if (ch === ';') {
+      if (current.trim()) statements.push(current.trim())
+      current = ''
+      continue
+    }
+    current += ch
+  }
+  if (current.trim()) statements.push(current.trim())
+  return statements
+}
+
 for (const file of files) {
   process.stdout.write(`\n=== 执行 ${file} ===\n`)
-  const sqlFile = `./migrations/${file}`
-  const args =
-    runner === 'wrangler'
-      ? ['d1', 'execute', 'ccs-db', mode === 'remote' ? '--remote' : '--local', '--yes', '--file', sqlFile]
-      : ['d1', 'execute', 'ccs-db', '--file', sqlFile]
-
   const tolerantFile = tolerant.has(file)
-  const { status, stderr } = runSync(runner, args, {
+  const { status, stderr } = runSync(runner, d1Args(`./migrations/${file}`), {
     cwd: resolve(migrationsDir, '..'),
     // 可容忍的文件先不打印 stderr，避免重复执行时刷一屏“列已存在”的堆栈
     quietStderr: tolerantFile,
@@ -62,7 +114,36 @@ for (const file of files) {
     // 否则会被误当成“已应用”而掩盖问题。
     const isDuplicateColumn = /duplicate column name/i.test(stderr)
     if (tolerantFile && isDuplicateColumn) {
-      process.stdout.write(`\n${file} 已应用过（列已存在），跳过\n`)
+      const statements = splitSqlStatements(readFileSync(resolve(migrationsDir, file), 'utf8'))
+      // 用相对路径传临时 SQL，避免 Windows shell 拆分含空格的路径
+      const tmpDir = resolve(migrationsDir, '..', '.ccs-tmp')
+      mkdirSync(tmpDir, { recursive: true })
+      let skipped = 0
+      for (let i = 0; i < statements.length; i++) {
+        const tmpName = `migration-${process.pid}-${Date.now()}-${i}.sql`
+        const tmpFileAbs = join(tmpDir, tmpName)
+        writeFileSync(tmpFileAbs, statements[i], { mode: 0o600 })
+        const result = runSync(runner, d1Args(`./.ccs-tmp/${tmpName}`), {
+          cwd: resolve(migrationsDir, '..'),
+          quietStderr: true,
+        })
+        try {
+          unlinkSync(tmpFileAbs)
+        } catch {
+        }
+        if (result.status !== 0) {
+          if (/duplicate column name/i.test(result.stderr)) {
+            skipped++
+            continue
+          }
+          if (result.stderr) process.stderr.write(result.stderr)
+          process.stderr.write(
+            `\n迁移 ${file} 第 ${i + 1} 条语句失败（退出码 ${result.status}），不能跳过\n`,
+          )
+          process.exit(result.status)
+        }
+      }
+      process.stdout.write(`\n${file} 已应用过（列已存在），已逐条检查（跳过 ${skipped} 条）\n`)
     } else {
       if (tolerantFile && stderr) process.stderr.write(stderr)
       const hint = tolerantFile

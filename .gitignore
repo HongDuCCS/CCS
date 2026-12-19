@@ -7,6 +7,9 @@ dist/
 .DS_Store
 apps/mobile/android/
 apps/mobile/ios/
+apps/mobile/plugins/*/android/.gradle/
+apps/mobile/plugins/*/android/build/
+.ccs-tmp/
 .pnpm-store/
 
 # Bun 只用于在 macOS 12 上跑 lopata，依赖安装请统一用 pnpm

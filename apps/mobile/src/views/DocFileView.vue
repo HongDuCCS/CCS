@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 文件阅读页：文档内部某一篇「文件」（内容页）
 // 正文 + 目录（大纲抽屉）+ 评论；作者可进入个人主页
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '@/api'
 import type { Comment, DocDetail, DocNode } from '@/types'
@@ -32,6 +32,7 @@ interface TocItem {
 const tocItems = ref<TocItem[]>([])
 const tocOpen = ref(false)
 const contentRef = ref<HTMLElement | null>(null)
+let tocObserver: MutationObserver | null = null
 
 function scanToc() {
   const root = contentRef.value
@@ -51,10 +52,33 @@ function jumpTo(item: TocItem) {
   item.el.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
+function stopTocObserver() {
+  tocObserver?.disconnect()
+  tocObserver = null
+}
+
+async function refreshToc() {
+  await nextTick()
+  const root = contentRef.value
+  if (loading.value || error.value || !file.value || !root) {
+    tocItems.value = []
+    stopTocObserver()
+    return
+  }
+  scanToc()
+  stopTocObserver()
+  if (typeof MutationObserver !== 'undefined') {
+    tocObserver = new MutationObserver(() => scanToc())
+    tocObserver.observe(root, { childList: true, subtree: true, characterData: true })
+  }
+}
+
 async function load() {
   loading.value = true
   error.value = ''
   file.value = null
+  tocItems.value = []
+  stopTocObserver()
   try {
     const [treeData, detail] = await Promise.all([
       api.get<{ items: DocNode[] }>('/api/docs'),
@@ -81,8 +105,6 @@ async function load() {
     }
     parentDoc.value = top
     file.value = detail.doc
-    await nextTick()
-    scanToc()
   } catch (e) {
     const status = (e as { status?: number }).status ?? 0
     error.value = status === 404 ? '这篇内容不存在或已被删除' : (e as Error).message || '加载失败'
@@ -111,13 +133,14 @@ onMounted(() => {
 })
 
 watch(
-  () => file.value?.content,
-  async () => {
-    if (!file.value) return
-    await nextTick()
-    scanToc()
+  [loading, () => file.value?.content],
+  () => {
+    void refreshToc()
   },
+  { flush: 'post' },
 )
+
+onBeforeUnmount(stopTocObserver)
 </script>
 
 <template>
