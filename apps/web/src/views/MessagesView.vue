@@ -29,7 +29,15 @@ onMounted(async () => {
     const data = await api.get<{ items: NotificationItem[] }>('/api/notifications')
     items.value = data.items
     // 进入消息页视为已读
-    await api.post('/api/notifications/read-all').catch(() => {})
+    try {
+      await api.post('/api/notifications/read-all')
+      const now = new Date().toISOString()
+      // 同步本地列表已读态，并通知全局导航铃铛刷新未读数
+      items.value = items.value.map((n) => (n.read_at ? n : { ...n, read_at: now }))
+      window.dispatchEvent(new CustomEvent('ccs:unread-changed', { detail: { count: 0 } }))
+    } catch {
+      /* 标记已读失败时保留未读状态，不改动全局未读数 */
+    }
   } catch (e) {
     error.value = (e as Error).message
   } finally {

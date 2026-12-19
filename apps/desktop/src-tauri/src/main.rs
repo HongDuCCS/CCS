@@ -5,7 +5,8 @@
 //      Functions 同源代理正常工作 —— 前端与后端**一行都不用改**。
 //   2. 原生能力全部放在 Rust 侧（站外链接交给系统浏览器），页面不调用任何 IPC，
 //      因此**不需要**为远程域开放 Tauri 的 IPC 权限（dangerousRemoteDomain 类配置）。
-//   3. 站点地址可用环境变量 CCS_APP_URL 覆盖，便于本地联调指向 Vite dev server。
+//   3. 站点地址仅在 debug 构建可用环境变量 CCS_APP_URL 覆盖，便于本地联调；
+//      release 固定加载线上站点。
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -21,15 +22,25 @@ const WINDOW_HEIGHT: f64 = 860.0;
 const MIN_WINDOW_WIDTH: f64 = 1024.0;
 const MIN_WINDOW_HEIGHT: f64 = 700.0;
 
-/// 视为「应用内」的本地 host（仅本地联调时会出现）
-const LOCAL_HOSTS: [&str; 3] = ["localhost", "127.0.0.1", "::1"];
-
 fn resolve_app_url() -> String {
-    std::env::var("CCS_APP_URL")
-        .ok()
-        .map(|value| value.trim().to_owned())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| DEFAULT_APP_URL.to_owned())
+    // release 下不读取环境变量，避免被外部改写加载任意站点
+    if cfg!(debug_assertions) {
+        if let Ok(value) = std::env::var("CCS_APP_URL") {
+            let trimmed = value.trim();
+            if !trimmed.is_empty() {
+                return trimmed.to_owned();
+            }
+        }
+    }
+    DEFAULT_APP_URL.to_owned()
+}
+
+/// 仅同源的 http(s) 页面留在应用窗口内，外链交给系统浏览器
+fn is_same_origin(target: &Url, app: &Url) -> bool {
+    matches!(target.scheme(), "http" | "https")
+        && target.scheme() == app.scheme()
+        && target.host_str() == app.host_str()
+        && target.port_or_known_default() == app.port_or_known_default()
 }
 
 fn main() {
@@ -38,12 +49,12 @@ fn main() {
         Ok(url) => url,
         Err(err) => panic!("站点地址不是合法的 URL（{app_url}）：{err}"),
     };
-    let app_host = app_origin.host_str().unwrap_or_default().to_owned();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .setup(move |app| {
             let handle = app.handle().clone();
+            let app_origin = app_origin.clone();
 
             WebviewWindowBuilder::new(app, "main", WebviewUrl::External(app_origin.clone()))
                 .title("洪都共创空间 · CCS")
@@ -51,19 +62,14 @@ fn main() {
                 .min_inner_size(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)
                 .center()
                 .on_navigation(move |url| {
-                    // blob: / data: 等非 http(s) 导航交给 WebView 自己处理
-                    if !matches!(url.scheme(), "http" | "https") {
+                    if is_same_origin(url, &app_origin) {
                         return true;
                     }
 
-                    let host = url.host_str().unwrap_or_default();
-                    // 站内跳转（含同源的 /api、/images）留在窗口内
-                    if host == app_host || LOCAL_HOSTS.contains(&host) {
-                        return true;
+                    // 外链（http/https/mailto/tel 等）交给系统默认浏览器，避免窗口被导航走
+                    if matches!(url.scheme(), "http" | "https" | "mailto" | "tel") {
+                        let _ = handle.opener().open_url(url.as_str(), None::<&str>);
                     }
-
-                    // 站外链接（文章正文里的外链）交给系统默认浏览器，避免窗口被导航走
-                    let _ = handle.opener().open_url(url.as_str(), None::<&str>);
                     false
                 })
                 .build()?;

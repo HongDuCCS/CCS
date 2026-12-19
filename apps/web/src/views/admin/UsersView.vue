@@ -236,7 +236,7 @@ onMounted(load)
 
     <!-- 账号编辑弹窗 -->
     <teleport to="body">
-      <div v-if="modalOpen && editing" class="modal-mask" data-lenis-prevent @click.self="closeModal">
+      <div v-if="modalOpen && editing" class="modal-mask" @click.self="closeModal">
         <div class="modal">
           <div class="modal-head">
             <h3>账号管理 · {{ editing.nickname }}</h3>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '@/api'
 import type { ArticleListItem, PageResult } from '@/types'
@@ -24,10 +24,17 @@ const showWriteBtn = computed(
   () => auth.isLoggedIn && (auth.isAdmin || current.value !== 'news'),
 )
 
-const page = ref(parseInt((route.query.page as string) || '1', 10) || 1)
+function parsePage(value: unknown): number {
+  const raw = Array.isArray(value) ? value[0] : value
+  const n = parseInt(String(raw ?? ''), 10)
+  return Number.isFinite(n) && n > 0 ? n : 1
+}
+
+const page = ref(parsePage(route.query.page))
 const loading = ref(true)
 const error = ref('')
 const result = ref<PageResult<ArticleListItem> | null>(null)
+let loadSeq = 0
 
 // 头条（第一页取最新一篇）+ 最新文章流
 const lead = computed(() => (page.value === 1 ? (result.value?.items[0] ?? null) : null))
@@ -38,19 +45,26 @@ const streamItems = computed(() => {
 
 async function load() {
   if (!current.value) return
+  const seq = ++loadSeq
+  const category = current.value
+  const pageNum = page.value
   loading.value = true
   error.value = ''
   try {
     const query = new URLSearchParams({
-      category: current.value,
-      page: String(page.value),
+      category,
+      page: String(pageNum),
       pageSize: '10',
     })
-    result.value = await api.get<PageResult<ArticleListItem>>(`/api/articles?${query}`)
+    const data = await api.get<PageResult<ArticleListItem>>(`/api/articles?${query}`)
+    // 只接受当前分类/页码对应的最新响应
+    if (seq !== loadSeq) return
+    result.value = data
   } catch (e) {
+    if (seq !== loadSeq) return
     error.value = (e as Error).message
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
@@ -59,8 +73,8 @@ function go(a: ArticleListItem) {
 }
 
 function goPage(p: number) {
-  page.value = p
-  router.replace({ query: { page: String(p) } })
+  if (p < 1 || p === page.value) return
+  router.replace({ query: { ...route.query, page: String(p) } })
 }
 
 function fmtDate(iso: string | null) {
@@ -68,14 +82,22 @@ function fmtDate(iso: string | null) {
   return new Date(iso).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' })
 }
 
-watch([current, page], load)
-onMounted(() => {
-  if (!current.value) {
-    router.replace('/')
-    return
-  }
-  load()
-})
+// 分类或 URL 查询变化（含浏览器前进后退、跨分类跳转）都同步页码并重新加载
+watch(
+  () => [route.params.key, route.query.page] as const,
+  ([key, queryPage]) => {
+    const k = String(key ?? '')
+    if (!CATEGORY_LABELS[k]) {
+      loadSeq++
+      loading.value = false
+      if (route.path !== '/') void router.replace('/')
+      return
+    }
+    page.value = parsePage(queryPage)
+    void load()
+  },
+  { immediate: true },
+)
 </script>
 
 <template>

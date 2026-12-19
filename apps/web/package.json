@@ -8,7 +8,7 @@
     "build": "vue-tsc -b && vite build",
     "preview": "vite preview",
     "typecheck": "vue-tsc -b",
-    "deploy": "pnpm build && wrangler pages deploy dist --project-name ccs"
+    "deploy": "pnpm build && cd ../.. && wrangler pages deploy apps/web/dist --project-name co-create"
   },
   "dependencies": {
     "@bytemd/plugin-gfm": "^1.22.0",
@@ -18,7 +18,6 @@
     "hast-util-sanitize": "^4.1.0",
     "highlight.js": "^11.12.0",
     "katex": "^0.18.4",
-    "lenis": "^1.3.27",
     "pinia": "^2.3.0",
     "vue": "^3.5.13",
     "vue-router": "^4.5.0"

@@ -1,6 +1,7 @@
 {
   "name": "ccs",
   "private": true,
+  "packageManager": "pnpm@11.28.5",
   "description": "洪都共创空间 (CCS) 新闻网站 monorepo：Vue 3 + TypeScript 前端 (Cloudflare Pages) + Hono Workers 后端 (Cloudflare Workers + D1)",
   "scripts": {
     "dev:web": "pnpm --filter @ccs/web dev",
@@ -9,6 +10,9 @@
     "build": "pnpm --filter @ccs/web build",
     "typecheck": "pnpm -r typecheck",
     "db:migrate:local": "pnpm --filter @ccs/api db:migrate:local",
+    "db:migrate:remote": "pnpm --filter @ccs/api db:migrate:remote",
+    "admin:create": "pnpm --filter @ccs/api admin:create",
+    "admin:create:remote": "pnpm --filter @ccs/api admin:create --remote",
     "deploy:api": "pnpm --filter @ccs/api run deploy",
     "deploy:web": "pnpm --filter @ccs/web run deploy",
     "deploy:mobile": "pnpm --filter @ccs/mobile run deploy",

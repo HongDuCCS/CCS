@@ -5,7 +5,7 @@
 - 技术栈：Vue 3 + TypeScript + Vite + Vant 4 + Pinia + Vue Router
 - 视觉：**论坛 · 极简黑白**——本质是社区 App：卡片帖子流、头像互动、Tab 浏览；中性纸墨配色 + 细线分隔，暗色为「暖墨夜色」。无衬线排版，与桌面版仅保留品牌血缘（站名 / 分类 / 内容体系）
 - 后端：复用现有 Hono Worker（`/api`、`/images` 由同源代理转发）
-- 部署：独立 Cloudflare Pages 项目（`ccs-m`），App 的 WebView 直接加载线上地址（页面更新无需重新发版）
+- 部署：独立 Cloudflare Pages 项目（`co-create-m`），App 的 WebView 直接加载线上地址（页面更新无需重新发版）
 
 ## 目录
 
@@ -62,13 +62,13 @@ pnpm dev:mobile       # http://127.0.0.1:5174
 
 ```bash
 # 首次：创建 Pages 项目（构建输出目录 apps/mobile/dist）
-pnpm --filter @ccs/mobile exec wrangler pages project create ccs-m --production-branch main
+pnpm --filter @ccs/mobile exec wrangler pages project create co-create-m --production-branch main
 
 # 部署：构建 + 上传（apps/mobile/functions 代理自动带上，转发到 ccs-api Worker）
 pnpm deploy:mobile
 ```
 
-移动端部署为**独立 Pages 项目**（如 `ccs-m.pages.dev`，可绑 `m.你的域名` 子域），与桌面版互不影响。代理文件里 `WORKER_URL` 与桌面版指向同一个 Worker。
+移动端部署为**独立 Pages 项目**（线上为 `co-create-m.pages.dev`，可绑 `m.你的域名` 子域），与桌面版互不影响。生产环境通常通过 Pages 的 Git 集成自动构建，`pnpm deploy:mobile` 为备用 CLI 方式。代理文件里 `WORKER_URL` 与桌面版指向同一个 Worker。
 
 ## 打包成移动 App（Capacitor）
 
@@ -93,7 +93,8 @@ adb install -r apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk
 依赖与配置说明：
 
 - 需要 **JDK 17–21**（Gradle 8.14 / AGP 8.13 不支持 JDK 25）与 **Android SDK**（platform-tools、platforms;android-36、build-tools）
-- 本机默认工具路径由脚本读取：`C:\Users\Qiuxi\android-tools\jdk21`、`C:\Users\Qiuxi\android-tools\sdk`；可用 `JAVA_HOME` / `ANDROID_HOME` 覆盖
+- 需先通过环境变量 `JAVA_HOME`、`ANDROID_HOME`（或 `ANDROID_SDK_ROOT`）指定 JDK 17–21 与 Android SDK；脚本不再内置个人路径
+- `android/` 不存在时脚本会自动执行 `cap add android`
 - `android/` 下已在本地配好国内镜像（Gradle 发行版走腾讯云、依赖走阿里云 Maven），仅影响本机构建速度
 - App 加载的地址由 `CAP_SERVER_URL` 决定，默认 `https://co-create-m.pages.dev`；改地址只需重新跑一次脚本
 - 正式分发用 `assembleRelease` / `bundleRelease`，需要先配签名 keystore；iOS 需 macOS + Xcode（或 CI）

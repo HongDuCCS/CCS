@@ -8,7 +8,7 @@
     "build": "vue-tsc -b && vite build",
     "preview": "vite preview",
     "typecheck": "vue-tsc -b",
-    "deploy": "pnpm build && wrangler pages deploy dist --project-name ccs-m",
+    "deploy": "pnpm build && wrangler pages deploy dist --project-name co-create-m",
     "apk": "pwsh -File scripts/build-apk.ps1",
     "cap:add": "cap add android && cap add ios",
     "cap:sync": "pnpm build && cap sync"

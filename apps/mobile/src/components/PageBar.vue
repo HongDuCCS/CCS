@@ -26,7 +26,8 @@ const theme = useThemeStore()
 const search = useSearchOverlay()
 
 function goBack() {
-  if (window.history.length > 1) router.back()
+  const state = window.history.state as { back?: string | null } | null
+  if (typeof state?.back === 'string' && state.back.length > 0) router.back()
   else router.push('/')
 }
 </script>

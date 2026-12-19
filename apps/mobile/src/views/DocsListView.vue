@@ -22,15 +22,21 @@ const finished = ref(false)
 const loading = ref(false)
 const refreshing = ref(false)
 const error = ref('')
+const loadError = ref(false)
+
+let requestSeq = 0
+// Vant 触发 load 前会把 v-model:loading 置 true，需用独立序号判断请求是否在途
+let loadingSeq = 0
 
 const isMine = computed(() => scope.value === 'mine')
 
-async function fetchPage(p: number, reset: boolean) {
+async function fetchPage(p: number, reset: boolean, seq: number) {
   // 我的文档：后端 author 分支一次返回该用户全部文档（不分页）
   if (isMine.value && auth.user) {
     const data = await api.get<{ items: DocListItem[] }>(
       `/api/docs?author=${encodeURIComponent(auth.user.username)}`,
     )
+    if (seq !== requestSeq) return
     items.value = reset ? data.items : [...items.value, ...data.items]
     total.value = data.items.length
     finished.value = true
@@ -39,6 +45,7 @@ async function fetchPage(p: number, reset: boolean) {
   }
   const params = new URLSearchParams({ feed: '1', page: String(p), pageSize: String(PAGE_SIZE) })
   const data = await api.get<{ items: DocListItem[]; total: number }>(`/api/docs?${params.toString()}`)
+  if (seq !== requestSeq) return
   if (reset) {
     items.value = []
     total.value = data.total ?? 0
@@ -51,42 +58,78 @@ async function fetchPage(p: number, reset: boolean) {
 async function load(reset = true) {
   if (!auth.isLoggedIn && isMine.value) {
     scope.value = 'all'
-    return
   }
+  const seq = ++requestSeq
+  refreshing.value = false
+  loadingSeq = seq
   loading.value = true
   error.value = ''
+  loadError.value = false
+  if (reset) page.value = 1
   try {
-    await fetchPage(1, reset)
+    await fetchPage(1, reset, seq)
   } catch (e) {
-    error.value = (e as Error).message || '加载失败'
+    if (seq === requestSeq) error.value = (e as Error).message || '加载失败'
   } finally {
-    loading.value = false
-    refreshing.value = false
+    if (loadingSeq === seq) {
+      loadingSeq = 0
+      loading.value = false
+    }
   }
 }
 
 async function loadMore() {
-  if (loading.value || finished.value) return
+  if (finished.value || refreshing.value || loadingSeq !== 0) {
+    if (finished.value || refreshing.value) loading.value = false
+    return
+  }
+  const seq = ++requestSeq
+  loadingSeq = seq
   loading.value = true
+  loadError.value = false
   try {
-    await fetchPage(page.value, false)
+    await fetchPage(page.value, false, seq)
   } catch {
-    /* 触底失败静默，滑动后会重试 */
+    if (seq === requestSeq) loadError.value = true
   } finally {
-    loading.value = false
+    if (loadingSeq === seq) {
+      loadingSeq = 0
+      loading.value = false
+    }
   }
 }
 
 async function refresh() {
   refreshing.value = true
   finished.value = false
-  await load(true)
+  error.value = ''
+  loadError.value = false
+  const seq = ++requestSeq
+  loadingSeq = seq
+  loading.value = true
+  page.value = 1
+  try {
+    await fetchPage(1, true, seq)
+  } catch (e) {
+    if (seq === requestSeq) error.value = (e as Error).message || '刷新失败'
+  } finally {
+    if (loadingSeq === seq) {
+      loadingSeq = 0
+      loading.value = false
+    }
+    if (seq === requestSeq) refreshing.value = false
+  }
 }
 
 function switchScope(s: 'all' | 'mine') {
   if (scope.value === s) return
   scope.value = s
   finished.value = false
+  items.value = []
+  total.value = 0
+  error.value = ''
+  loadError.value = false
+  page.value = 1
   load(true)
 }
 
@@ -94,6 +137,15 @@ watch(
   () => auth.isLoggedIn,
   (loggedIn) => {
     if (!loggedIn && scope.value === 'mine') switchScope('all')
+  },
+)
+
+// 同路由 query 变化（如 /docs?mine=1 → /docs）：即使未重建组件也重新加载
+watch(
+  () => route.query.mine,
+  (mine) => {
+    if (mine === '1' && auth.isLoggedIn) switchScope('mine')
+    else switchScope('all')
   },
 )
 
@@ -143,7 +195,14 @@ onMounted(() => {
             <DocCard v-for="d in items" :key="d.id" :doc="d" />
           </div>
 
-          <van-list v-model:loading="loading" :finished="finished" finished-text="— 没有更多了 —" @load="loadMore" />
+          <van-list
+            v-model:loading="loading"
+            v-model:error="loadError"
+            :finished="finished"
+            finished-text="— 没有更多了 —"
+            error-text="加载失败，点击重试"
+            @load="loadMore"
+          />
 
           <div v-if="!items.length" class="feed-state">
             <p class="state-title">{{ isMine ? '你还没有创建文档' : '还没有文档' }}</p>

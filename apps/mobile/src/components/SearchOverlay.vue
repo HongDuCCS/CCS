@@ -32,8 +32,20 @@ let requestSeq = 0
 
 const placeholderOf = () => SCOPES.find((s) => s.key === scope.value)?.placeholder ?? ''
 
+function cancelPending() {
+  if (debounceTimer) {
+    clearTimeout(debounceTimer)
+    debounceTimer = null
+  }
+  requestSeq++
+  searching.value = false
+}
+
 watch(keyword, (q) => {
   if (debounceTimer) clearTimeout(debounceTimer)
+  debounceTimer = null
+  // 关键词一变就丢弃上一关键词的在途响应（不必等防抖触发）
+  requestSeq++
   const value = q.trim()
   if (!value) {
     items.value = []
@@ -78,7 +90,7 @@ function switchScope(s: Scope) {
   scope.value = s
   items.value = []
   searched.value = false
-  requestSeq++
+  cancelPending()
   if (keyword.value.trim()) runSearch(keyword.value.trim())
 }
 
@@ -100,13 +112,14 @@ function openItem(item: ResultItem) {
 
 function closeAndReset() {
   close()
+  cancelPending()
   keyword.value = ''
   items.value = []
   searched.value = false
 }
 
 watch(show, (open) => {
-  if (!open) return
+  cancelPending()
   keyword.value = ''
   items.value = []
   searched.value = false
@@ -114,7 +127,8 @@ watch(show, (open) => {
 })
 
 onBeforeUnmount(() => {
-  if (debounceTimer) clearTimeout(debounceTimer)
+  cancelPending()
+  requestSeq++
 })
 </script>
 

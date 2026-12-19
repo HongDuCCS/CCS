@@ -50,7 +50,7 @@ CCS/
 - **搜索**：`Ctrl+K` 或 `/` 唤起，可搜文章（标题/摘要/正文）与用户（用户名/昵称），结果直达详情页/个人资料页
 - **内容**：文章正文使用 Markdown（类 Typora 编辑器：工具栏 + 编辑/分栏/预览模式，图片一键本地上传插入），封面支持本地上传，图片统一存 R2
 - **加入方式**（双通道）：
-  - 邀请码注册：管理员在后台生成邀请码（可设使用次数、可预置账号信息），被邀请人填码直接成为成员（默认 member），次数用完自动删除
+  - 邀请码注册：管理员在后台生成邀请码（可设使用次数、可预置账号信息），被邀请人填码直接成为成员（默认 member），次数用完后失效（下次校验/尝试使用时自动清理）
   - 自主申请：无邀请码时提交申请 → 管理员审核 → 通过后自动创建成员账号
 - **后台管理**：
   - 管理员：仪表盘统计、申请审核、**邀请码管理**、成员管理（双击行弹出窗口，可修改头像/用户名/昵称/签名/角色/状态、重置密码、查看并删除该账号的全部文章）、文章发布/下架
@@ -66,9 +66,12 @@ git clone git@github.com:HongDuCCS/CCS.git
 cd CCS
 pnpm install            # Node ≥ 22；Windows / Linux 不需要 Bun
 pnpm db:migrate:local   # 本地库不在 Git 里，必须自己初始化
+pnpm admin:create       # 首次创建管理员（先按下方「管理员初始化」设置 CCS_ADMIN_PASSWORD）
 pnpm dev:api            # 终端 A → http://127.0.0.1:8088
 pnpm dev:web            # 终端 B → http://localhost:5173
 ```
+
+> 迁移只建表，**不会写入默认管理员账号或固定密码**。首次启动前请先创建管理员，详见下方「管理员初始化」。
 
 前置：Node ≥ 22（见 `.nvmrc`）、pnpm ≥ 11；只有 macOS ≤ 13.4 / musl / 老 glibc 的机器才需要 Bun。
 macOS 12 上 `pnpm install` 打印 workerd 校验失败是**预期现象**（本地已自动改用 lopata），
@@ -80,14 +83,30 @@ macOS 12 上 `pnpm install` 打印 workerd 校验失败是**预期现象**（本
 pnpm install
 
 # 1. 启动后端（本地 D1 数据库）
-pnpm db:migrate:local   # 初始化本地数据库（含默认管理员）
+pnpm db:migrate:local   # 初始化本地数据库（只建表，不创建管理员）
 pnpm dev:api            # http://127.0.0.1:8088
 
 # 2. 启动前端（/api 自动代理到 8088）
 pnpm dev:web            # http://localhost:5173
 ```
 
-默认管理员账号：**admin / admin123**（登录后请到「管理后台 → 账号设置」修改昵称和密码）。
+### 管理员初始化
+
+迁移只负责建表，**不会创建固定密码的默认管理员**。首次开发或需要重置管理员时执行：
+
+```bash
+# macOS / Linux / Git Bash：密码通过环境变量提供，不落盘、不进仓库
+CCS_ADMIN_PASSWORD='<强密码>' pnpm admin:create
+
+# Windows PowerShell
+$env:CCS_ADMIN_PASSWORD='<强密码>'; pnpm admin:create
+```
+
+- 默认用户名是 `admin`，可用 `CCS_ADMIN_USERNAME` 或命令行参数指定；昵称用 `CCS_ADMIN_NICKNAME` 指定（默认“管理员”）。
+- 线上初始化用 `pnpm admin:create:remote`；**已有管理员的环境不要重复执行**，除非确实要重置密码。
+- 该命令会创建/重置管理员并清理该管理员的全部旧会话。
+- 本地环境如果无法运行 workerd（例如 proot / 旧系统），在命令前加 `CCS_RUNNER=lopata`。
+- 不要把真实密码写进 README、脚本、`.dev.vars` 或任何会被提交的文件。
 
 ### 旧版 macOS（无法运行 workerd）
 
@@ -170,7 +189,7 @@ pnpm dev:api
 pnpm dev:web
 ```
 
-浏览器打开 **http://localhost:5173**，用 `admin / admin123` 登录；改前后端代码都会热重载，不用重启。
+浏览器打开 **http://localhost:5173**，用「管理员初始化」里设置的管理员账号密码登录；改前后端代码都会热重载，不用重启。
 （注意用 `localhost`，本机 Vite 只监听 `::1`，`127.0.0.1:5173` 打不开。）
 
 **改数据库结构（新增迁移）**
@@ -199,9 +218,9 @@ rm -rf apps/api/.wrangler    # Windows / Linux（wrangler 运行时）
 pnpm db:migrate:local
 ```
 
-> 预期输出：10 个迁移文件全部 `Executed N statement(s)`，最后 `全部迁移完成 ✅`，
+> 预期输出：11 个迁移文件全部 `Executed N statement(s)`，最后 `全部迁移完成 ✅`，
 > **一条报错都没有（退出码 0）**。全新库上出现任何报错都说明迁移文件本身有问题，不要忽略。
-> 只有在**已有库上重复执行**时，才会看到 4 个 `已应用过（列已存在），跳过`。
+> 只有在**已有库上重复执行**时，才会看到 4 个 `已应用过（列已存在）`（ALTER 文件会逐条检查并跳过已存在的列）。
 
 **常见问题**
 
@@ -229,9 +248,11 @@ pnpm --filter @ccs/api exec wrangler d1 create ccs-db
 
 ```bash
 pnpm db:migrate:remote
+# 首次部署：创建管理员（密码来自环境变量，不写进仓库）
+CCS_ADMIN_PASSWORD='<强密码>' pnpm admin:create:remote
 ```
 
-（脚本会依次执行 0001 初始化、0002 邀请码、0003 用户头像签名三个迁移文件。）
+（按文件名顺序执行全部迁移，仓库当前为 11 个迁移文件。`admin:create:remote` 会创建或重置管理员并清理其旧会话；**线上已有管理员时不要重复执行**，除非确实要重置密码。）
 
 ### 3. 创建 R2 图片存储桶
 
@@ -242,6 +263,8 @@ pnpm --filter @ccs/api exec wrangler r2 bucket create ccs-images
 本地 dev 会自动使用本地模拟，无需真实 bucket。
 
 ### 4. 部署后端 Worker
+
+> 目前 Pages 由 Git 提交自动构建上线，但 `apps/api` 的 Worker 不会随着前端提交自动更新；修改了 `apps/api` 后需要在仓库根目录执行本节命令部署 Worker，数据库变更另执行上面的远程迁移。
 
 ```bash
 pnpm deploy:api
@@ -271,11 +294,14 @@ Worker 配置了 **Cron Trigger（每天 0 点）**，自动清理：
 
 ### 4. 部署前端 Pages
 
-方式 A（命令行，最简单）：
+当前生产站点采用**方式 B（Git 集成，自动部署）**：提交到 Pages 项目绑定的分支后自动构建上线；`pnpm deploy:web` 仅作为备用命令行方式。
+
+方式 A（备用，命令行；需从仓库根目录执行，才能带上根目录 `functions/` 代理）：
 
 ```bash
-pnpm --filter @ccs/web exec wrangler pages project create ccs --production-branch main
-pnpm deploy:web          # 构建 + 部署
+pnpm install
+pnpm --filter @ccs/web build
+pnpm exec wrangler pages deploy apps/web/dist --project-name <你的 Pages 项目名>
 ```
 
 方式 B（Git 集成，自动部署）：
@@ -303,11 +329,11 @@ const WORKER_URL = 'https://ccs-api.你的用户名.workers.dev'
 （把 `ccs.pages.dev` 换成你实际的 Pages 域名，选择该 Worker 即可。）
 
 > 域名未接入 Cloudflare 时，Pages 自带 `*.pages.dev` 域名即可，无需自有域名。
-> 更简单的替代：不用路由，前端构建时把 `VITE_API_BASE` 设为 Worker 地址（如 `https://ccs-api.你的子域.workers.dev`），并在 API 的 CORS 中放行该 Pages 域名。
+> 前端固定通过同源 `/api` 访问后端，当前不支持用 `VITE_API_BASE` 直连 Worker；请保留 Pages Functions 代理（生产环境 Worker 也不再为开发源开放 CORS）。
 
 ### 6. 验证
 
-访问 Pages 域名 → 注册申请 → 用 admin 登录后台审核 → 发布文章 → 首页可见。
+访问 Pages 域名 → 注册申请 → 用初始化的管理员账号登录后台审核 → 发布文章 → 首页可见。
 
 ## Windows 桌面客户端（Tauri）
 
@@ -336,6 +362,8 @@ pnpm build               # 前端构建（vue-tsc 类型检查 + vite build）
 pnpm typecheck           # 全仓类型检查
 pnpm db:migrate:local    # 本地 D1 迁移
 pnpm db:migrate:remote   # 线上 D1 迁移
+pnpm admin:create        # 本地创建/重置管理员
+pnpm admin:create:remote # 线上创建/重置管理员
 pnpm deploy:api          # 部署 Worker
 pnpm deploy:web          # 部署 Pages
 pnpm dev:desktop         # Windows 客户端开发运行
@@ -348,4 +376,5 @@ pnpm build:desktop       # 打包 Windows 客户端（exe + NSIS 安装包）
 - 会话使用随机 token 存于 D1，httpOnly Cookie 传输
 - 所有管理接口在 Worker 端校验角色，前端隐藏菜单仅为 UX 设计
 - 生产环境务必通过 `wrangler secret put` 设置 `ENVIRONMENT=production`
-- 首次部署后立即修改默认管理员密码
+- 管理员密码不写入迁移/仓库：部署后用 `pnpm admin:create:remote`（密码通过环境变量提供）初始化；改密会清理该管理员的旧会话
+- 生产环境已为 HTML 页面配置 CSP、HSTS、X-Frame-Options 等安全响应头（见 `apps/web/public/_headers`、`apps/mobile/public/_headers`）

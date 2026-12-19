@@ -187,19 +187,30 @@ onMounted(() => {
       locale: { ...zh_Hans, write: '编辑', words: '字数' },
       // 工具栏插入图片：选图 / 拍照后上传到 /api/upload
       uploadImages: async (files: File[]) => {
-        const urls: string[] = []
+        const images: { url: string; alt: string }[] = []
+        const failed: string[] = []
         for (const file of files) {
           try {
             const fd = new FormData()
             fd.append('file', file)
             const res = await fetch('/api/upload', { method: 'POST', body: fd, credentials: 'include' })
             const data = await res.json().catch(() => null)
-            if (res.ok && data?.url) urls.push(data.url)
-          } catch {
-            /* 单张失败不影响其它图片 */
+            if (!res.ok || !data?.url) throw new Error(data?.error ?? '上传失败')
+            images.push({ url: data.url, alt: file.name })
+          } catch (err) {
+            // 单张失败不影响其它图片，但要可见地告知用户
+            failed.push((err as Error).message || '上传失败')
           }
         }
-        return urls
+        if (failed.length) {
+          const reason = failed[0]
+          showFailToast(
+            failed.length === 1
+              ? `图片上传失败：${reason}`
+              : `${failed.length} 张图片上传失败（${reason}）`,
+          )
+        }
+        return images
       },
     },
   })

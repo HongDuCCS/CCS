@@ -8,7 +8,9 @@
     "dev:wrangler": "wrangler dev --port 8088",
     "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit",
-    "db:migrate:local": "node scripts/migrate.mjs local"
+    "db:migrate:local": "node scripts/migrate.mjs local",
+    "db:migrate:remote": "node scripts/migrate.mjs remote",
+    "admin:create": "node scripts/create-admin.mjs"
   },
   "dependencies": {
     "hono": "^4.6.14"

@@ -79,12 +79,12 @@ pnpm dev:desktop
 
 | 想改什么 | 改哪里 |
 | --- | --- |
-| 站点地址 | `src-tauri/src/main.rs` 的 `DEFAULT_APP_URL`（运行时也可用环境变量 `CCS_APP_URL` 覆盖） |
+| 站点地址 | `src-tauri/src/main.rs` 的 `DEFAULT_APP_URL`（仅 debug 构建可用环境变量 `CCS_APP_URL` 覆盖；release 固定使用 `DEFAULT_APP_URL`） |
 | 窗口尺寸 / 标题 | 同文件的 `WINDOW_*` 常量与 `.title(...)` |
 | 安装方式 / 安装界面语言 | `src-tauri/tauri.conf.json` → `bundle.windows.nsis` |
 | 应用名 / 版本号 | `tauri.conf.json` 的 `productName` / `version`（与 `Cargo.toml` 的 `version` 保持一致） |
 | 图标 | `src-tauri/icons/`；换正式 logo 用 `pnpm --filter @ccs/desktop exec tauri icon .\logo-1024.png` |
-| 站外链接行为 | `main.rs` 里 `on_navigation` 的 host 判断 |
+| 站外链接行为 | `main.rs` 里 `on_navigation` 的完整同源判断（scheme + host + port；外链交系统浏览器） |
 
 ## 什么情况需要重新发安装包
 

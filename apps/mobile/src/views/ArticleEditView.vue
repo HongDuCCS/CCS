@@ -35,6 +35,21 @@ const category = ref('project')
 const cover = ref('')
 const content = ref('')
 
+// 基于「加载完成 / 保存成功」时的字段快照判断是否有未保存修改（含摘要、分类、封面）
+function snapshot() {
+  return JSON.stringify({
+    title: title.value,
+    summary: summary.value,
+    category: category.value,
+    cover: cover.value,
+    content: content.value,
+  })
+}
+const baseline = ref(snapshot())
+function resetBaseline() {
+  baseline.value = snapshot()
+}
+
 // 分类可选项：社区新闻仅管理员
 const categories = computed(() =>
   Object.entries(CATEGORY_LABELS).filter(([key]) => key !== 'news' || auth.isAdmin),
@@ -51,6 +66,7 @@ async function loadArticle() {
     category.value = data.article.category ?? 'project'
     cover.value = data.article.cover ?? ''
     content.value = data.article.content ?? ''
+    resetBaseline()
   } catch (e) {
     const status = (e as { status?: number }).status ?? 0
     loadError.value = status === 404 ? '文章不存在或已被删除' : (e as Error).message || '加载失败'
@@ -91,6 +107,8 @@ async function submit() {
     showFailToast('正文不能为空')
     return
   }
+  // 提交瞬间的表单快照；保存请求在途期间继续编辑的内容不应被标成已保存
+  const submittedBaseline = snapshot()
   saving.value = true
   try {
     const body = {
@@ -103,13 +121,13 @@ async function submit() {
     if (isEdit.value) {
       await api.patch(`/api/articles/${editId.value}`, body)
       showSuccessToast('已保存')
-      saved.value = true
+      baseline.value = submittedBaseline
       if (auth.isAdmin) router.replace(`/article/${editId.value}`)
       else router.replace('/my-articles')
     } else {
       const res = await api.post<{ ok: boolean; id: number; message?: string }>('/api/articles', body)
       showSuccessToast(res.message || '已保存')
-      saved.value = true
+      baseline.value = submittedBaseline
       if (auth.isAdmin) router.replace(`/article/${res.id}`)
       else router.replace('/my-articles')
     }
@@ -121,8 +139,7 @@ async function submit() {
 }
 
 // ── 离开确认：写文章是底部导航的一个栏目，切走会丢内容 ──
-const saved = ref(false)
-const dirty = computed(() => !saved.value && (title.value.trim().length > 0 || content.value.trim().length > 0))
+const dirty = computed(() => snapshot() !== baseline.value)
 
 onBeforeRouteLeave(async () => {
   if (!dirty.value) return true

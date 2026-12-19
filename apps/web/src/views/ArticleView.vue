@@ -96,14 +96,24 @@ function onCommentsKeydown(e: KeyboardEvent) {
   }
 }
 
+let commentsSeq = 0
+
 async function loadComments() {
+  const articleId = article.value?.id
+  const seq = ++commentsSeq
+  if (!articleId) {
+    comments.value = []
+    return
+  }
   try {
     const data = await api.get<{ items: CommentItem[] }>(
-      `/api/articles/${route.params.id}/comments`,
+      `/api/articles/${articleId}/comments`,
     )
+    // 丢弃已切走文章或更晚发起的请求的过期响应
+    if (seq !== commentsSeq || article.value?.id !== articleId) return
     comments.value = data.items
   } catch {
-    comments.value = []
+    if (seq === commentsSeq) comments.value = []
   }
 }
 
@@ -119,15 +129,23 @@ async function postComment() {
     return
   }
   commenting.value = true
+  const articleId = article.value?.id
+  if (!articleId) {
+    commentError.value = '文章尚未加载，请稍后再试'
+    commenting.value = false
+    return
+  }
   try {
-    await api.post(`/api/articles/${route.params.id}/comments`, {
+    await api.post(`/api/articles/${articleId}/comments`, {
       content,
       // 回复目标评论 id（无则发表顶层评论）
       parent_id: replyTo.value?.id ?? null,
     })
-    commentText.value = ''
-    replyTo.value = null
-    await loadComments()
+    if (article.value?.id === articleId) {
+      commentText.value = ''
+      replyTo.value = null
+      await loadComments()
+    }
   } catch (e) {
     commentError.value = (e as Error).message
   } finally {
@@ -586,7 +604,7 @@ function fmtTime(iso: string) {
     <!-- 图片灯箱 -->
     <teleport to="body">
       <transition name="modal">
-        <div v-if="lightbox" class="lb-mask" data-lenis-prevent @click.self="closeLb" @wheel="onWheel">
+        <div v-if="lightbox" class="lb-mask" @click.self="closeLb" @wheel="onWheel">
         <button class="lb-btn lb-close" type="button" title="关闭（Esc）" @click="closeLb">
           <Icon name="x" :size="20" />
         </button>
@@ -658,7 +676,7 @@ function fmtTime(iso: string) {
     <!-- 评论区弹窗 -->
     <teleport to="body">
       <transition name="modal">
-        <div v-if="commentsModal" class="cm-mask" data-lenis-prevent @click.self="commentsModal = false">
+        <div v-if="commentsModal" class="cm-mask" @click.self="commentsModal = false">
           <div class="cm-modal">
             <div class="cm-head">
               <h3>
@@ -803,7 +821,7 @@ function fmtTime(iso: string) {
     <!-- 删除文章确认窗口 -->
     <teleport to="body">
       <transition name="modal">
-        <div v-if="deleteModal" class="del-mask" data-lenis-prevent @click.self="deleteModal = false">
+        <div v-if="deleteModal" class="del-mask" @click.self="deleteModal = false">
         <div class="del-modal">
           <div class="del-icon"><Icon name="x" :size="30" /></div>
           <h3 class="del-title">确定删除这篇文章吗？</h3>

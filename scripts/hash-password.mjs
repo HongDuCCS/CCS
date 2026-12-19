@@ -2,7 +2,11 @@
 // 用法: node scripts/hash-password.mjs <password> [saltHex]
 import { randomBytes } from 'node:crypto'
 
-const password = process.argv[2] ?? 'admin123'
+const password = process.argv[2] ?? process.env.CCS_ADMIN_PASSWORD
+if (!password) {
+  console.error('用法: node scripts/hash-password.mjs <password> [saltHex]')
+  process.exit(1)
+}
 const saltHex = process.argv[3] ?? randomBytes(16).toString('hex')
 
 const enc = new TextEncoder()
@@ -25,4 +29,4 @@ const bits = await crypto.subtle.deriveBits(
 )
 const hash = Buffer.from(bits).toString('hex')
 
-console.log(JSON.stringify({ salt: saltHex, hash, password }, null, 2))
+console.log(JSON.stringify({ salt: saltHex, hash }, null, 2))

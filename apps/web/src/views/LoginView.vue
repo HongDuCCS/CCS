@@ -12,6 +12,16 @@ const password = ref('')
 const error = ref('')
 const loading = ref(false)
 
+// 只接受站内绝对路径，拒绝协议相对地址（//）与反斜杠，避免跳转到站外
+function safeRedirect(value: unknown): string | null {
+  const raw = Array.isArray(value) ? value[0] : value
+  if (typeof raw !== 'string') return null
+  if (!raw.startsWith('/') || raw.startsWith('//')) return null
+  if (raw.includes('\\') || /%5c/i.test(raw)) return null
+  if (/[\u0000-\u001f\u007f]/.test(raw)) return null
+  return raw
+}
+
 async function submit() {
   error.value = ''
   if (!username.value.trim() || !password.value) {
@@ -22,7 +32,7 @@ async function submit() {
   try {
     await auth.login(username.value.trim(), password.value)
     // 默认进入个人资料页；有来源跳转时优先跟随
-    router.push((route.query.redirect as string) || `/user/${auth.user?.username}`)
+    router.push(safeRedirect(route.query.redirect) || `/user/${auth.user?.username}`)
   } catch (e) {
     error.value = (e as Error).message
   } finally {
