@@ -24,11 +24,8 @@ let processor: any = null
 
 // ── 右键菜单状态 ──
 const ctxMenu = ref<{ visible: boolean; x: number; y: number }>({ visible: false, x: 0, y: 0 })
-// 图片上传失败提示（显示在编辑器上方，不打断编辑）
 const uploadError = ref('')
 
-// 本地上传图片：返回 bytemd 1.22 需要的 { url, alt, title }[]，
-// 并处理非 JSON 响应与网络错误，失败时给出可见提示而不是静默/生成 undefined 链接
 async function uploadImageFiles(files: File[]) {
   uploadError.value = ''
   const uploaded: { url: string; alt: string; title: string }[] = []

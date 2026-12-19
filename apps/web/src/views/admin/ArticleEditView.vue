@@ -28,7 +28,6 @@ const form = ref({
   content: '',
 })
 
-// 已加载/已保存内容的快照；与当前表单不一致即为有未保存修改
 const snapshot = ref('')
 let bypassLeaveGuard = false
 const dirty = computed(
@@ -97,7 +96,6 @@ async function save(publish: boolean) {
     error.value = '请填写正文'
     return
   }
-  // 以提交瞬间的内容为基线：保存请求在途期间用户继续编辑的内容不能被误判为已保存
   const submittedSnapshot = JSON.stringify(form.value)
   saving.value = true
   try {

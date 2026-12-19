@@ -14,7 +14,6 @@ import SearchOverlay from '@/components/SearchOverlay.vue'
 
 const route = useRoute()
 const router = useRouter()
-// 同一路由记录只按路径参数重建（query 变化由各页面 watcher 处理，避免整页闪烁）
 const viewKey = computed(() => {
   const params = Object.entries(route.params)
     .map(([k, v]) => `${k}=${Array.isArray(v) ? v.join(',') : v}`)
@@ -38,7 +37,6 @@ function setupCookiePersist() {
   NativeApp.addListener('pause', onPause).then((h) => nativeListeners.push(h))
   NativeApp.addListener('appStateChange', ({ isActive }) => {
     if (!isActive) void persistCookies()
-    // 回到前台时若此前冷启动拉取登录态失败，补一次重试
     else if (!auth.loaded) void auth.fetchMe()
   }).then((h) => nativeListeners.push(h))
 }
@@ -48,8 +46,7 @@ function setupCookiePersist() {
 const TAB_ROOTS = new Set(['/', '/category', '/write', '/messages', '/profile'])
 let lastBackPress = 0
 
-/** Vue Router 在当前历史条目写入的 back（上一页路径）；只用它判断应用内是否能返回，
- *  避免 window.history.length 把前进记录也算进去导致「再按一次退出」失效 */
+// 用 Vue Router 的 back 状态判断是否有应用内上一页
 function hasAppHistory() {
   const state = window.history.state as { back?: string | null } | null
   return typeof state?.back === 'string' && state.back.length > 0
@@ -108,7 +105,6 @@ async function fetchUnread() {
   }
 }
 
-// 消息页 read-all 成功后立即同步角标，并使在途未读数请求失效
 function onUnreadChanged(e: Event) {
   const detail = (e as CustomEvent<{ count?: number } | undefined>).detail
   unreadFetchSeq++
@@ -180,7 +176,6 @@ const showTabbar = computed(() => route.meta.tab !== false)
     <!-- 页面切换：不用 Transition/Suspense 包裹懒加载的路由组件
          （两者与动态组件的组合会在 chunk 解析前后拿到空 vnode，导致 parentNode / unmount(null) 报错）；
          App 壳的 Tab 切换本就是瞬时切换，不需要淡入淡出 -->
-    <!-- 按完整路径重建页面：/write/123 → /write、同路由不同参数、/docs?mine=1 → /docs 都重新挂载取数 -->
     <router-view :key="viewKey" />
 
     <!-- 底部导航：圆角毛玻璃悬浮胶囊（隐藏于文章详情 / 文件阅读等全屏页） -->

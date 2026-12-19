@@ -57,7 +57,6 @@ function stopTocObserver() {
   tocObserver = null
 }
 
-/** 等正文渲染完成后再扫描标题，并监听内容节点变化（切换文件/异步渲染）重扫 */
 async function refreshToc() {
   await nextTick()
   const root = contentRef.value

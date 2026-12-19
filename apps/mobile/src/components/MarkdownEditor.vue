@@ -198,7 +198,6 @@ onMounted(() => {
             if (!res.ok || !data?.url) throw new Error(data?.error ?? '上传失败')
             images.push({ url: data.url, alt: file.name })
           } catch (err) {
-            // 单张失败不影响其它图片，但要可见地告知用户
             failed.push((err as Error).message || '上传失败')
           }
         }

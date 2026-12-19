@@ -25,7 +25,6 @@ const error = ref('')
 const loadError = ref(false)
 
 let requestSeq = 0
-// Vant 触发 load 前会把 v-model:loading 置 true，需用独立序号判断请求是否在途
 let loadingSeq = 0
 
 const isMine = computed(() => scope.value === 'mine')
@@ -140,7 +139,6 @@ watch(
   },
 )
 
-// 同路由 query 变化（如 /docs?mine=1 → /docs）：即使未重建组件也重新加载
 watch(
   () => route.query.mine,
   (mine) => {

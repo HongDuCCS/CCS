@@ -2,7 +2,6 @@ import { defineStore } from 'pinia'
 import { api } from '@/api'
 import type { User } from '@/types'
 
-// 并发导航可能同时触发 fetchMe，共享同一次请求，避免重复请求与状态错乱
 let fetchMePromise: Promise<void> | null = null
 
 export const useAuthStore = defineStore('auth', {
@@ -25,18 +24,15 @@ export const useAuthStore = defineStore('auth', {
         } catch (e) {
           const status = (e as { status?: number }).status ?? 0
           if (status === 401 || status === 404) {
-            // 明确的「未登录/不存在」才清空
             this.user = null
             this.loaded = true
           }
-          // 网络/服务错误：保留当前登录态与 loaded=false，下次导航或网络恢复时重试
         } finally {
           fetchMePromise = null
         }
       })()
       return fetchMePromise
     },
-    /** 会话失效时清空全局登录态（由统一未授权回调调用） */
     clearSession() {
       this.user = null
       this.loaded = true

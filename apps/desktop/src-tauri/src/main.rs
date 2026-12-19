@@ -5,8 +5,7 @@
 //      Functions 同源代理正常工作 —— 前端与后端**一行都不用改**。
 //   2. 原生能力全部放在 Rust 侧（站外链接交给系统浏览器），页面不调用任何 IPC，
 //      因此**不需要**为远程域开放 Tauri 的 IPC 权限（dangerousRemoteDomain 类配置）。
-//   3. 站点地址仅在 debug 构建可用环境变量 CCS_APP_URL 覆盖，便于本地联调；
-//      release 固定加载线上站点。
+//   3. 仅 debug 构建可用 CCS_APP_URL 覆盖站点地址。
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -23,7 +22,6 @@ const MIN_WINDOW_WIDTH: f64 = 1024.0;
 const MIN_WINDOW_HEIGHT: f64 = 700.0;
 
 fn resolve_app_url() -> String {
-    // release 下不读取环境变量，避免被外部改写加载任意站点
     if cfg!(debug_assertions) {
         if let Ok(value) = std::env::var("CCS_APP_URL") {
             let trimmed = value.trim();
@@ -35,7 +33,6 @@ fn resolve_app_url() -> String {
     DEFAULT_APP_URL.to_owned()
 }
 
-/// 仅同源的 http(s) 页面留在应用窗口内，外链交给系统浏览器
 fn is_same_origin(target: &Url, app: &Url) -> bool {
     matches!(target.scheme(), "http" | "https")
         && target.scheme() == app.scheme()
@@ -66,7 +63,6 @@ fn main() {
                         return true;
                     }
 
-                    // 外链（http/https/mailto/tel 等）交给系统默认浏览器，避免窗口被导航走
                     if matches!(url.scheme(), "http" | "https" | "mailto" | "tel") {
                         let _ = handle.opener().open_url(url.as_str(), None::<&str>);
                     }

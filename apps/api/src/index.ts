@@ -35,7 +35,6 @@ const devCors = cors({
   allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
 })
 
-// 生产环境同源经 Pages 代理访问，不需要给 localhost 开发源开放跨域
 app.use('*', (c, next) => (c.env.ENVIRONMENT === 'production' ? next() : devCors(c, next)))
 
 app.use('*', async (c, next) => {
@@ -84,7 +83,6 @@ function matchesAscii(bytes: Uint8Array, start: number, text: string): boolean {
   return true
 }
 
-/** 只接受可安全内联显示的栅格图片，按文件内容识别 MIME，不信任客户端声明。 */
 function detectImageType(bytes: Uint8Array): string | null {
   if (
     bytes.length >= 8 &&
@@ -104,7 +102,6 @@ function detectImageType(bytes: Uint8Array): string | null {
   if (matchesAscii(bytes, 0, 'RIFF') && matchesAscii(bytes, 8, 'WEBP')) return 'image/webp'
   if (matchesAscii(bytes, 4, 'ftyp')) {
     if (matchesAscii(bytes, 8, 'avif') || matchesAscii(bytes, 8, 'avis')) return 'image/avif'
-    // 部分编码器的 major_brand 是 mif1，兼容品牌列表里才出现 avif/avis
     const boxSize =
       bytes.length >= 4 ? ((bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]) >>> 0 : 0
     const limit = Math.min(bytes.length, boxSize > 0 ? boxSize : bytes.length)
@@ -118,7 +115,7 @@ function detectImageType(bytes: Uint8Array): string | null {
 function imageHeaders(type: string): Record<string, string> {
   const safe = type in IMAGE_MIME_EXT
   return {
-    // 历史上的非栅格图片（例如 SVG）一律降级为附件下载，避免脚本在站点同源执行
+    // 旧的非栅格图片降级为附件下载，避免同源脚本执行
     'Content-Type': safe ? type : 'application/octet-stream',
     'Cache-Control': 'public, max-age=31536000, immutable',
     'X-Content-Type-Options': 'nosniff',
@@ -336,7 +333,6 @@ app.post('/api/upload', requireUser, async (c: Context<AppEnv>) => {
   if (file.size > MAX_IMAGE_SIZE) return jsonError('图片不能超过 5MB')
   if (file.size === 0) return jsonError('图片文件为空')
 
-  // 只接受栅格图片并校验文件魔数；SVG 等可执行脚本的格式一律拒绝
   const data = await file.arrayBuffer()
   const mime = detectImageType(new Uint8Array(data))
   if (!mime) return jsonError('只支持 PNG、JPEG、GIF、WebP、AVIF 图片')
@@ -423,7 +419,6 @@ app.post('/api/auth/invite/check', async (c) => {
     .first<any>()
   if (!inv) return jsonError('邀请码无效，请检查后重试', 404)
   if (inv.used_count >= inv.max_uses) {
-    // 读取/预检只返回已用完，不删除记录：可能还有并发中的注册请求尚未完成建号或退款
     return jsonError('邀请码已被用完，请联系管理员获取新的邀请码', 400)
   }
 
@@ -527,7 +522,6 @@ app.post('/api/auth/apply', async (c) => {
 
     if (await usernameTaken(finalUsername)) return jsonError('该用户名已被使用')
 
-    // 原子占用一次额度，避免并发请求同时通过上面的 used_count 检查造成超发
     const claim = await c.env.DB.prepare(
       `UPDATE invite_codes SET used_count = used_count + 1 WHERE code = ? AND used_count < max_uses`,
     )
@@ -545,7 +539,6 @@ app.post('/api/auth/apply', async (c) => {
         .bind(finalUsername, finalNickname, finalHash, finalSalt)
         .run()
     } catch (err) {
-      // 建号失败（例如并发下用户名唯一约束冲突）时退还额度
       await c.env.DB.prepare(
         `UPDATE invite_codes SET used_count = CASE WHEN used_count > 0 THEN used_count - 1 ELSE 0 END WHERE code = ?`,
       )
@@ -557,8 +550,7 @@ app.post('/api/auth/apply', async (c) => {
       }
       throw err
     }
-    // 额度用完后保留该行，由定时清理任务删除已用完且创建超过 30 天的记录；
-    // 不在注册/预检路径立即删除，避免与并发失败请求的额度退还交错而丢失额度。
+    // 用完的邀请码由定时任务清理，不在注册路径立即删除
     return c.json({ ok: true, invited: true, message: '邀请码注册成功，快去登录吧' }, 201)
   }
 
@@ -784,8 +776,7 @@ app.patch('/api/articles/:id', requireUser, async (c: Context<AppEnv>) => {
   }
   const cover = String(body.cover ?? article.cover).trim().slice(0, 500)
 
-  // 成员修改文章时，如果数据库当前状态是已发布，必须在同一条 UPDATE 里原子退回草稿，
-  // 不能依赖之前 SELECT 到的 article.status（管理员可能在两者之间发布）。
+  // 成员修改时按数据库当前状态原子退回草稿
   if (user.role !== 'admin') {
     await c.env.DB.prepare(
       `UPDATE articles SET title = ?, summary = ?, content = ?, category = ?, cover = ?,
@@ -887,7 +878,6 @@ app.post('/api/admin/applications/:id/approve', requireAdmin, async (c: Context<
       ).bind(admin.id, nowIso(), id),
     ])
   } catch (err) {
-    // 并发下用户名被占用：与上述检查到已占用时保持一致，自动拒绝申请
     if (err instanceof Error && /unique constraint/i.test(err.message)) {
       await c.env.DB.prepare(
         `UPDATE applications SET status = 'rejected', reviewed_by = ?, reviewed_at = ? WHERE id = ? AND status = 'pending'`,
@@ -1195,7 +1185,6 @@ app.post('/api/auth/change-password', requireUser, async (c: Context<AppEnv>) =>
   await c.env.DB.batch([
     c.env.DB.prepare(`UPDATE users SET password_hash = ?, password_salt = ? WHERE id = ?`)
       .bind(hash, salt, user.id),
-    // 改密后让其他设备的旧会话失效，保留当前会话
     currentToken
       ? c.env.DB.prepare(`DELETE FROM sessions WHERE user_id = ? AND token != ?`).bind(
           user.id,
@@ -1307,8 +1296,7 @@ async function checkDocTitle(
 
 /** 文档列表（公开）
  * - 默认：整棵树（前端按 parent_id 组装；顶层=文档容器 is_folder=1 AND parent_id IS NULL）
- * - ?author=用户名：该用户创建的顶层「文档」（容器，不分页）
- * - ?feed=1：按更新时间列出顶层「文档」（容器，分页）；可与 ?author= 组合过滤作者；?q= 命中标题/概括或内部文件也返回所属文档
+ * - ?author=用户名：该用户的顶层文档；?feed=1：分页并可按作者过滤；?q= 搜索标题/概括/正文
  */
 app.get('/api/docs', async (c) => {
   const author = (c.req.query('author') ?? '').trim()
@@ -1525,7 +1513,6 @@ app.patch('/api/docs/:id', requireUser, async (c: Context<AppEnv>) => {
   const params: unknown[] = []
   let newParentId: number | null | undefined
 
-  // 移动位置：目标为文档/文件夹；文件不可移到最外层；顶层文档不可被移入其他文档
   if (body.parent_id !== undefined) {
     if (doc.is_folder === 1 && doc.parent_id === null && body.parent_id != null) {
       return jsonError('顶层文档是独立的，不能移入其他文档')
@@ -1561,7 +1548,6 @@ app.patch('/api/docs/:id', requireUser, async (c: Context<AppEnv>) => {
     }
   }
 
-  // 改名（若同时移动，按新父节点检查同级重名；只移动时用当前标题重查）
   if (body.title !== undefined) {
     const title = String(body.title ?? '').trim()
     const dup = await checkDocTitle(
@@ -1607,8 +1593,7 @@ app.patch('/api/docs/:id', requireUser, async (c: Context<AppEnv>) => {
   const updatedAt = nowIso()
   updates.push('updated_at = ?')
   params.push(updatedAt)
-  // 成环检查与父节点修改必须原子完成：并发移动 A→B 与 B→A 时，
-  // 不能只用前面 SELECT 得到的树状态判断（两条 UPDATE 可能交错执行）。
+  // 成环校验与更新放在同一条 SQL 中，避免并发移动成环
   const updateSql =
     newParentId != null
       ? `WITH RECURSIVE sub(id) AS (
@@ -1626,7 +1611,6 @@ app.patch('/api/docs/:id', requireUser, async (c: Context<AppEnv>) => {
     return jsonError('不能把节点移动到自己的子节点中')
   }
 
-  // 内容/位置变化时联动刷新旧父节点与新父节点链上的所有祖先更新时间
   const parentIds = [doc.parent_id, newParentId].filter((p): p is number => p != null)
   if (parentIds.length) {
     await c.env.DB.prepare(
@@ -1980,13 +1964,13 @@ async function cleanup(env: Env) {
   )
     .bind(midnight)
     .run()
-  // 4. 已用完且创建超过 30 天的邀请码（留足并发注册/退款窗口）
+  // 4. 已用完超过 30 天的邀请码
   await env.DB.prepare(
     `DELETE FROM invite_codes WHERE used_count >= max_uses AND created_at < ?`,
   )
     .bind(thirtyDaysAgo)
     .run()
-  // 5. 过期的在线标签页与排序锚点
+  // 5. 过期的在线标签页与锚点
   await env.DB.prepare(`DELETE FROM presence_tabs WHERE last_seen < ?`)
     .bind(presenceCutoff)
     .run()

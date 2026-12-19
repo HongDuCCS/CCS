@@ -14,7 +14,6 @@ const pinia = createPinia()
 const app = createApp(App)
 app.use(pinia)
 
-// 统一处理运行期 401：清空登录态并带 redirect 回登录页（排除登录/改密等接口）
 const auth = useAuthStore(pinia)
 setUnauthorizedHandler(() => {
   auth.clearSession()

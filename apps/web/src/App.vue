@@ -16,8 +16,7 @@ import { getTabId, sendOfflineBeacon } from '@/utils/presence'
 
 const route = useRoute()
 const auth = useAuthStore()
-// 路由视图的稳定 key：同一路由记录只按路径参数重建（避免 query 变化整页重挂）；
-// 子路由切换时顶层布局（如 AdminLayout）不会被重复重建。
+// 仅路由记录/参数变化时重建视图，query 变化由各页面监听
 const viewKey = computed(() => {
   const params = Object.entries(route.params)
     .map(([k, v]) => `${k}=${Array.isArray(v) ? v.join(',') : v}`)
@@ -51,7 +50,6 @@ async function fetchUnread() {
   }
 }
 
-// 消息页 read-all 后立即同步铃铛未读数，并让仍在途的旧请求失效
 function onUnreadChanged(e: Event) {
   const detail = (e as CustomEvent<{ count?: number } | undefined>).detail
   unreadFetchSeq++

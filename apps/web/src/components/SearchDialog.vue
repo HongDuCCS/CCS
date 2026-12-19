@@ -88,7 +88,6 @@ watch(
 watch(q, () => {
   cancelTimer()
   const keyword = q.value.trim()
-  // 关键词一变，之前的待发/在途请求立即失效
   searchSeq++
   searchError.value = ''
   results.value = []

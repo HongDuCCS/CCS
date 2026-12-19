@@ -170,7 +170,6 @@ async function loadFeed(reset = true) {
     const data = await api.get<{ items: DocListItem[]; total: number }>(
       `/api/docs?${params.toString()}`,
     )
-    // 旧请求（如上一次 scope/加载更多）晚到时不覆盖新结果
     if (seq !== feedSeq) return
     if (reset) {
       feedItems.value = data.items
@@ -180,12 +179,10 @@ async function loadFeed(reset = true) {
     }
     const total = typeof data.total === 'number' ? data.total : feedItems.value.length
     feedTotals.value = { ...feedTotals.value, [scope]: total }
-    // 以服务端分页信息判断结束，不能只看去重后的本地条数（offset 分页遇到增删会重复）
     feedFinished.value =
       data.items.length === 0 || data.items.length < FEED_SIZE || page * FEED_SIZE >= total
   } catch (e) {
     if (seq !== feedSeq) return
-    // 加载更多失败时回退页码，允许再次点击重试同一页
     if (!reset) feedPage.value = Math.max(1, page - 1)
     feedError.value = (e as Error).message || '加载文档失败'
   } finally {
@@ -241,7 +238,6 @@ function clearFile() {
   loading.value = false
 }
 
-// 沿父链（树里找不到的祖先按需请求详情）解析节点所属的顶层文档 id
 async function resolveTopDocId(node: DocNode): Promise<number | null> {
   let cur: DocNode | null = node
   let guard = 0
@@ -281,7 +277,6 @@ async function loadFileDetail(id: number) {
       clearFile()
       return
     }
-    // 校验文件是否真的属于当前打开的顶层文档，避免读写错文件
     const topId = await resolveTopDocId(target)
     if (seq !== fileSeq) return
     if (topId == null || topId !== expectedDocId) {
@@ -359,7 +354,6 @@ async function openRoute() {
         router.replace('/docs')
         return
       }
-      // 树未加载成功时直接用详情充当节点
       node = cur
     }
   }
@@ -840,7 +834,6 @@ watch(
   () => route.query.file,
   async (f) => {
     if (currentId.value == null) return
-    // 正在切换顶层文档时由 openRoute 统一加载文件，避免拿旧 doc 校验/展示
     if (!doc.value || doc.value.id !== currentId.value) return
     const fid = f ? Number(f) : null
     if (fid != null && fid > 0) await loadFileDetail(fid)
@@ -865,7 +858,6 @@ watch(
   },
 )
 
-// SPA 内 URL query 变化（例如 /docs → /docs?mine=1）时同步文档流范围
 watch(
   () => route.query.mine,
   (mine) => {

@@ -1,10 +1,4 @@
-// 创建或重置管理员账号（不把密码写进仓库/迁移）。
-//
-// 用法：
-//   CCS_ADMIN_PASSWORD='<新密码>' pnpm --filter @ccs/api admin:create
-//   CCS_ADMIN_PASSWORD='<新密码>' pnpm --filter @ccs/api admin:create --remote
-// 可选：CCS_ADMIN_USERNAME（默认 admin）、CCS_ADMIN_NICKNAME（默认 管理员）
-// 本地运行时选择与迁移脚本一致，可用 CCS_RUNNER=lopata 强制走 lopata。
+// 创建/重置管理员：CCS_ADMIN_PASSWORD=... pnpm --filter @ccs/api admin:create [--remote]
 import { randomBytes } from 'node:crypto'
 import { mkdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -62,15 +56,13 @@ ON CONFLICT(username) DO UPDATE SET
 DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE username = '${sqlEscape(username)}');
 `
 
-// 远端迁移只能走 wrangler；本地与 migrate.mjs 使用同一套运行时选择
 const runner = remote ? 'wrangler' : chooseRunner()
 if (remote && process.env.CCS_RUNNER === 'lopata') {
   console.log('提示：远程操作只能使用 wrangler，已忽略 CCS_RUNNER=lopata')
 }
 assertRunnerAvailable(runner)
 
-// 临时 SQL 放在 apps/api/.ccs-tmp 下并用相对路径传入：
-// Windows 下 wrangler.cmd 经 shell 执行时，绝对临时路径含空格会被拆分。
+// 用相对路径传临时 SQL，避免 Windows shell 拆分含空格的路径
 const apiDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const tmpDir = join(apiDir, '.ccs-tmp')
 mkdirSync(tmpDir, { recursive: true })
@@ -89,7 +81,6 @@ const { status, stderr } = runSync(runner, d1Args, { cwd: apiDir })
 try {
   unlinkSync(sqlFileAbs)
 } catch {
-  // 临时文件清理失败不影响结果
 }
 
 if (status !== 0) {

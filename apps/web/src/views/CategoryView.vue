@@ -57,7 +57,6 @@ async function load() {
       pageSize: '10',
     })
     const data = await api.get<PageResult<ArticleListItem>>(`/api/articles?${query}`)
-    // 只接受当前分类/页码对应的最新响应
     if (seq !== loadSeq) return
     result.value = data
   } catch (e) {
@@ -82,7 +81,6 @@ function fmtDate(iso: string | null) {
   return new Date(iso).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' })
 }
 
-// 分类或 URL 查询变化（含浏览器前进后退、跨分类跳转）都同步页码并重新加载
 watch(
   () => [route.params.key, route.query.page] as const,
   ([key, queryPage]) => {

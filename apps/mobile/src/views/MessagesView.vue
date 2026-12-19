@@ -19,7 +19,6 @@ async function load() {
   try {
     const data = await api.get<{ items: NotificationItem[] }>('/api/notifications')
     items.value = data.items
-    // 进入消息页视为全部已读；只有接口成功后才在本地标记并清零导航角标
     try {
       await api.post('/api/notifications/read-all')
       const readAt = new Date().toISOString()

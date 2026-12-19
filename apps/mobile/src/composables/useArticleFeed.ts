@@ -23,12 +23,11 @@ export function useArticleFeed(options: ArticleFeedOptions = {}) {
   const refreshing = ref(false) // 下拉刷新中
   const finished = ref(false) // 没有更多了
   const error = ref('')
-  const loadError = ref(false) // 触底加载失败（交给 van-list 点击重试，避免自动重试死循环）
+  const loadError = ref(false)
   const page = ref(1)
 
   let requestSeq = 0
-  // 当前持有 loading 状态的请求序号。Vant 触发 load 前会先把 v-model:loading 置 true，
-  // 所以不能用 loading 判断是否有请求在途；用独立序号区分「Vant 刚置 true」与「本组件请求中」。
+  // Vant 触发 load 前会先置 loading=true，故用独立序号判断在途请求
   let loadingSeq = 0
 
   async function fetchPage(p: number, reset: boolean, seq: number) {
@@ -75,7 +74,6 @@ export function useArticleFeed(options: ArticleFeedOptions = {}) {
   /** 触底加载更多（van-list onLoad） */
   async function loadMore() {
     if (finished.value || refreshing.value || loadingSeq !== 0) {
-      // 已结束/刷新中：把 Vant 预置的 loading 清掉，避免卡住；已有请求在途则交给它收尾
       if (finished.value || refreshing.value) loading.value = false
       return
     }
@@ -100,7 +98,7 @@ export function useArticleFeed(options: ArticleFeedOptions = {}) {
     refreshing.value = true
     error.value = ''
     loadError.value = false
-    const seq = ++requestSeq // 丢弃在途请求
+    const seq = ++requestSeq
     loadingSeq = seq
     loading.value = true
     page.value = 1

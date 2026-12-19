@@ -26,7 +26,6 @@ const error = ref('')
 const loadError = ref(false)
 
 let requestSeq = 0
-// Vant 触发 load 前会把 v-model:loading 置 true，需用独立序号判断请求是否在途
 let loadingSeq = 0
 
 async function fetchPage(p: number, reset: boolean, seq: number) {

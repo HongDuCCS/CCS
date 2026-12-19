@@ -53,7 +53,6 @@ function d1Args(filePath) {
     : ['d1', 'execute', 'ccs-db', '--file', filePath]
 }
 
-/** 按分号拆分 SQL 语句，跳过字符串与 -- 行注释中的分号 */
 function splitSqlStatements(sql) {
   const statements = []
   let current = ''
@@ -115,10 +114,8 @@ for (const file of files) {
     // 否则会被误当成“已应用”而掩盖问题。
     const isDuplicateColumn = /duplicate column name/i.test(stderr)
     if (tolerantFile && isDuplicateColumn) {
-      // 整文件失败时改为逐条补齐：只跳过真正“列已存在”的语句，
-      // 这样同文件里后续未执行的 CREATE/ALTER 不会被一起跳过。
       const statements = splitSqlStatements(readFileSync(resolve(migrationsDir, file), 'utf8'))
-      // 临时 SQL 放在 apps/api/.ccs-tmp 下并用相对路径传入，避免 Windows shell 拆分含空格的绝对路径
+      // 用相对路径传临时 SQL，避免 Windows shell 拆分含空格的路径
       const tmpDir = resolve(migrationsDir, '..', '.ccs-tmp')
       mkdirSync(tmpDir, { recursive: true })
       let skipped = 0
@@ -133,7 +130,6 @@ for (const file of files) {
         try {
           unlinkSync(tmpFileAbs)
         } catch {
-          // 忽略临时文件清理失败
         }
         if (result.status !== 0) {
           if (/duplicate column name/i.test(result.stderr)) {

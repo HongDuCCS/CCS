@@ -12,7 +12,6 @@ const password = ref('')
 const error = ref('')
 const loading = ref(false)
 
-// 只接受站内绝对路径，拒绝协议相对地址（//）与反斜杠，避免跳转到站外
 function safeRedirect(value: unknown): string | null {
   const raw = Array.isArray(value) ? value[0] : value
   if (typeof raw !== 'string') return null

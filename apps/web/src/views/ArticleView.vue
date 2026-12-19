@@ -109,7 +109,6 @@ async function loadComments() {
     const data = await api.get<{ items: CommentItem[] }>(
       `/api/articles/${articleId}/comments`,
     )
-    // 丢弃已切走文章或更晚发起的请求的过期响应
     if (seq !== commentsSeq || article.value?.id !== articleId) return
     comments.value = data.items
   } catch {

@@ -35,7 +35,6 @@ const category = ref('project')
 const cover = ref('')
 const content = ref('')
 
-// 基于「加载完成 / 保存成功」时的字段快照判断是否有未保存修改（含摘要、分类、封面）
 function snapshot() {
   return JSON.stringify({
     title: title.value,
@@ -107,7 +106,6 @@ async function submit() {
     showFailToast('正文不能为空')
     return
   }
-  // 提交瞬间的表单快照；保存请求在途期间继续编辑的内容不应被标成已保存
   const submittedBaseline = snapshot()
   saving.value = true
   try {

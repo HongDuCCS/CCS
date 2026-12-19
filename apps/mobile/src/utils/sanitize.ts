@@ -1,8 +1,4 @@
-// Markdown 渲染 sanitize 白名单扩展
-// 安全约束：
-// - 不放开 style 属性：hast-util-sanitize 只能按属性名白名单，无法过滤 CSS 值，
-//   允许 style 会让成员内容注入全屏遮罩/点击劫持。
-// - iframe 仅允许 YouTube / Bilibili 播放器地址，且不放行 allow（避免授予摄像头/麦克风权限）。
+// 不放行 style；iframe 仅允许 YouTube/Bilibili 嵌入，且不放行 allow。
 import type { Schema } from 'hast-util-sanitize'
 
 export function extendSanitizeSchema(schema: Schema): Schema {

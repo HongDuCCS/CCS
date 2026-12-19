@@ -44,7 +44,6 @@ function cancelPending() {
 watch(keyword, (q) => {
   if (debounceTimer) clearTimeout(debounceTimer)
   debounceTimer = null
-  // 关键词一变就丢弃上一关键词的在途响应（不必等防抖触发）
   requestSeq++
   const value = q.trim()
   if (!value) {
