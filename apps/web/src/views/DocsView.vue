@@ -865,6 +865,19 @@ watch(
   },
 )
 
+// SPA 内 URL query 变化（例如 /docs → /docs?mine=1）时同步文档流范围
+watch(
+  () => route.query.mine,
+  (mine) => {
+    if (currentId.value != null) return
+    const next = mine === '1' && auth.isLoggedIn ? 'mine' : 'all'
+    if (feedScope.value !== next) {
+      feedScope.value = next
+      void loadFeed(true)
+    }
+  },
+)
+
 onMounted(async () => {
   loading.value = true
   window.addEventListener('scroll', onTocScroll, { passive: true })

@@ -423,7 +423,7 @@ app.post('/api/auth/invite/check', async (c) => {
     .first<any>()
   if (!inv) return jsonError('邀请码无效，请检查后重试', 404)
   if (inv.used_count >= inv.max_uses) {
-    await c.env.DB.prepare(`DELETE FROM invite_codes WHERE code = ?`).bind(code).run()
+    // 读取/预检只返回已用完，不删除记录：可能还有并发中的注册请求尚未完成建号或退款
     return jsonError('邀请码已被用完，请联系管理员获取新的邀请码', 400)
   }
 
@@ -454,8 +454,6 @@ app.get('/api/invites/:code', async (c) => {
 
   const remaining = inv.max_uses - inv.used_count
   if (remaining <= 0) {
-    // 顺手清掉已用完的码
-    await c.env.DB.prepare(`DELETE FROM invite_codes WHERE code = ?`).bind(code).run()
     return jsonError('这份邀请已用完，请向发送人索取新的邀请', 410)
   }
 
@@ -498,7 +496,6 @@ app.post('/api/auth/apply', async (c) => {
       .first<any>()
     if (!inv) return jsonError('邀请码无效', 400)
     if (inv.used_count >= inv.max_uses) {
-      await c.env.DB.prepare(`DELETE FROM invite_codes WHERE code = ?`).bind(inviteCode).run()
       return jsonError('邀请码已被用完，请联系管理员获取新的邀请码', 400)
     }
 
@@ -560,8 +557,8 @@ app.post('/api/auth/apply', async (c) => {
       }
       throw err
     }
-    // 额度用完后先保留该行，由下次 invite/check、apply 预检时惰性删除；
-    // 若在这里立即删除，会与并发失败请求的额度退还交错，导致剩余额度丢失。
+    // 额度用完后保留该行，由定时清理任务删除已用完且创建超过 30 天的记录；
+    // 不在注册/预检路径立即删除，避免与并发失败请求的额度退还交错而丢失额度。
     return c.json({ ok: true, invited: true, message: '邀请码注册成功，快去登录吧' }, 201)
   }
 
@@ -787,12 +784,14 @@ app.patch('/api/articles/:id', requireUser, async (c: Context<AppEnv>) => {
   }
   const cover = String(body.cover ?? article.cover).trim().slice(0, 500)
 
-  // 成员修改已发布文章后必须退回草稿重新审核，避免绕过发布审核
-  const revertToDraft = user.role !== 'admin' && article.status === 'published'
-  if (revertToDraft) {
+  // 成员修改文章时，如果数据库当前状态是已发布，必须在同一条 UPDATE 里原子退回草稿，
+  // 不能依赖之前 SELECT 到的 article.status（管理员可能在两者之间发布）。
+  if (user.role !== 'admin') {
     await c.env.DB.prepare(
       `UPDATE articles SET title = ?, summary = ?, content = ?, category = ?, cover = ?,
-              status = 'draft', published_at = NULL, updated_at = ? WHERE id = ?`,
+              status = CASE WHEN status = 'published' THEN 'draft' ELSE status END,
+              published_at = CASE WHEN status = 'published' THEN NULL ELSE published_at END,
+              updated_at = ? WHERE id = ?`,
     )
       .bind(title, summary, content, category, cover, nowIso(), id)
       .run()
@@ -804,7 +803,7 @@ app.patch('/api/articles/:id', requireUser, async (c: Context<AppEnv>) => {
       .run()
   }
 
-  return c.json({ ok: true, message: revertToDraft ? '保存成功，文章已退回草稿等待审核' : '保存成功' })
+  return c.json({ ok: true })
 })
 
 /** 删除自己的文章（管理员可删除任意文章） */
@@ -1608,9 +1607,24 @@ app.patch('/api/docs/:id', requireUser, async (c: Context<AppEnv>) => {
   const updatedAt = nowIso()
   updates.push('updated_at = ?')
   params.push(updatedAt)
-  await c.env.DB.prepare(`UPDATE docs SET ${updates.join(', ')} WHERE id = ?`)
-    .bind(...params, id)
-    .run()
+  // 成环检查与父节点修改必须原子完成：并发移动 A→B 与 B→A 时，
+  // 不能只用前面 SELECT 得到的树状态判断（两条 UPDATE 可能交错执行）。
+  const updateSql =
+    newParentId != null
+      ? `WITH RECURSIVE sub(id) AS (
+           SELECT id FROM docs WHERE id = ?
+           UNION
+           SELECT d.id FROM docs d JOIN sub s ON d.parent_id = s.id
+         )
+         UPDATE docs SET ${updates.join(', ')}
+         WHERE id = ? AND NOT EXISTS (SELECT 1 FROM sub WHERE id = ?)`
+      : `UPDATE docs SET ${updates.join(', ')} WHERE id = ?`
+  const updateBind =
+    newParentId != null ? [id, ...params, id, newParentId] : [...params, id]
+  const updateResult = await c.env.DB.prepare(updateSql).bind(...updateBind).run()
+  if (newParentId != null && updateResult.meta.changes === 0) {
+    return jsonError('不能把节点移动到自己的子节点中')
+  }
 
   // 内容/位置变化时联动刷新旧父节点与新父节点链上的所有祖先更新时间
   const parentIds = [doc.parent_id, newParentId].filter((p): p is number => p != null)
@@ -1966,7 +1980,13 @@ async function cleanup(env: Env) {
   )
     .bind(midnight)
     .run()
-  // 4. 过期的在线标签页与排序锚点
+  // 4. 已用完且创建超过 30 天的邀请码（留足并发注册/退款窗口）
+  await env.DB.prepare(
+    `DELETE FROM invite_codes WHERE used_count >= max_uses AND created_at < ?`,
+  )
+    .bind(thirtyDaysAgo)
+    .run()
+  // 5. 过期的在线标签页与排序锚点
   await env.DB.prepare(`DELETE FROM presence_tabs WHERE last_seen < ?`)
     .bind(presenceCutoff)
     .run()
